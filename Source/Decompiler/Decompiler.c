@@ -75,10 +75,19 @@ static const char *GetName(cs_arm_op *Operand) {
     snprintf(Name, sizeof(Name), "0x%x", (unsigned int)Operand->imm);
     return Name;
   } else if (IsMemory(Operand)) {
-    snprintf(
-        Name, sizeof(Name), "%s + 0x%x",
-        GetName(&(cs_arm_op){.type = ARM_OP_REG, .reg = Operand->mem.base}),
-        Operand->mem.disp);
+    const char *BaseName =
+        GetName(&(cs_arm_op){.type = ARM_OP_REG, .reg = Operand->mem.base});
+
+    if (Operand->mem.disp > 0) {
+      snprintf(Name, sizeof(Name), "%s + 0x%x", BaseName,
+               (unsigned int)Operand->mem.disp);
+    } else if (Operand->mem.disp < 0) {
+      snprintf(Name, sizeof(Name), "%s - 0x%x", BaseName,
+               (unsigned int)-Operand->mem.disp);
+    } else {
+      snprintf(Name, sizeof(Name), "%s", BaseName);
+    }
+
     return Name;
   }
 
@@ -251,6 +260,95 @@ static int DecompileBranching(cs_insn *Instruction) {
   return YapuOk;
 }
 
+static int DecompileLoadStore(cs_insn *Instruction) {
+  cs_arm *Arm = &Instruction->detail->arm;
+
+  switch (Instruction->id) {
+  case ARM_INS_PUSH: {
+    unsigned int Count = Arm->op_count;
+
+    AppendLine("{ uint32_t Address = r13 - (%u * 4);", Count);
+
+    for (unsigned int i = 0; i < Count; i++) {
+      const char *Register = GetName(SourceOperand(Arm, i));
+      AppendLine("MemoryWrite32(Address + (%u * 4), %s);", i, Register);
+    }
+
+    AppendLine("r13 = Address;");
+    AppendLine("}");
+    break;
+  }
+  case ARM_INS_POP: {
+    unsigned int Count = Arm->op_count;
+
+    AppendLine("{ uint32_t Address = r13;");
+
+    for (unsigned int i = 0; i < Count; i++) {
+      const char *Register = GetName(SourceOperand(Arm, i));
+      AppendLine("%s = MemoryRead32(Address + (%u * 4));", Register, i);
+    }
+
+    AppendLine("r13 = Address + (%u * 4);", Count);
+    AppendLine("}");
+    break;
+  }
+  case ARM_INS_LDR:
+  case ARM_INS_LDRB:
+  case ARM_INS_LDRH:
+  case ARM_INS_LDRSB:
+  case ARM_INS_LDRSH:
+  case ARM_INS_STR:
+  case ARM_INS_STRB:
+  case ARM_INS_STRH: {
+    cs_arm_op *Register = SourceOperand(Arm, 0);
+    cs_arm_op *Memory = SourceOperand(Arm, 1);
+
+    const char *RegisterName = GetName(Register);
+    const char *MemoryName = GetName(Memory);
+
+    switch (Instruction->id) {
+    case ARM_INS_LDR:
+      AppendLine("%s = MemoryRead32(%s);", RegisterName, MemoryName);
+      break;
+    case ARM_INS_LDRB:
+      AppendLine("%s = MemoryRead8(%s);", RegisterName, MemoryName);
+      break;
+    case ARM_INS_LDRH:
+      AppendLine("%s = MemoryRead16(%s);", RegisterName, MemoryName);
+      break;
+    case ARM_INS_LDRSB:
+      AppendLine("%s = (int32_t)(int8_t)MemoryRead8(%s);", RegisterName,
+                 MemoryName);
+      break;
+    case ARM_INS_LDRSH:
+      AppendLine("%s = (int32_t)(int16_t)MemoryRead16(%s);", RegisterName,
+                 MemoryName);
+      break;
+    case ARM_INS_STR:
+      AppendLine("MemoryWrite32(%s, %s);", MemoryName, RegisterName);
+      break;
+    case ARM_INS_STRB:
+      AppendLine("MemoryWrite8(%s, %s);", MemoryName, RegisterName);
+      break;
+    case ARM_INS_STRH:
+      AppendLine("MemoryWrite16(%s, %s);", MemoryName, RegisterName);
+      break;
+    }
+
+    if (Arm->writeback) {
+      const char *BaseName =
+          GetName(&(cs_arm_op){.type = ARM_OP_REG, .reg = Memory->mem.base});
+
+      AppendLine("%s = %s;", BaseName, MemoryName);
+    }
+
+    break;
+  }
+  }
+
+  return YapuOk;
+}
+
 int DecompilerInitialize(cs_mode Mode) {
   if (Mode == CS_MODE_THUMB) {
     ThumbMode = true;
@@ -327,6 +425,18 @@ int DecompileInstruction(const uint8_t *Code, size_t CodeSize, size_t Address,
   case ARM_INS_TST:
   case ARM_INS_TEQ:
     Status = DecompileDataProcessing(Instruction);
+    break;
+  case ARM_INS_PUSH:
+  case ARM_INS_POP:
+  case ARM_INS_LDR:
+  case ARM_INS_LDRB:
+  case ARM_INS_LDRH:
+  case ARM_INS_LDRSB:
+  case ARM_INS_LDRSH:
+  case ARM_INS_STR:
+  case ARM_INS_STRB:
+  case ARM_INS_STRH:
+    Status = DecompileLoadStore(Instruction);
     break;
   default:
     LogError("Unsupported instruction");
