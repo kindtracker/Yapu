@@ -1,4 +1,5 @@
 #include "Yapu.h"
+#include <capstone/arm.h>
 #include <capstone/capstone.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -23,6 +24,200 @@ static int AppendLine(const char *Format, ...) {
   vprintf(Format, Args);
   printf("\n");
   va_end(Args);
+  return YapuOk;
+}
+
+static const char *GetName(cs_arm_op *Operand) {
+  static char Name[64];
+
+  if (IsRegister(Operand)) {
+    switch (Operand->reg) {
+    case ARM_REG_R0:
+      return "0";
+    case ARM_REG_R1:
+      return "1";
+    case ARM_REG_R2:
+      return "2";
+    case ARM_REG_R3:
+      return "3";
+    case ARM_REG_R4:
+      return "4";
+    case ARM_REG_R5:
+      return "5";
+    case ARM_REG_R6:
+      return "6";
+    case ARM_REG_R7:
+      return "7";
+    case ARM_REG_R8:
+      return "8";
+    case ARM_REG_R9:
+      return "9";
+    case ARM_REG_R10:
+      return "10";
+    case ARM_REG_R11:
+      return "11";
+    case ARM_REG_R12:
+      return "12";
+    case ARM_REG_SP:
+      return "13";
+    case ARM_REG_LR:
+      return "r14";
+    case ARM_REG_PC:
+      return "r15";
+    default:
+      LogError("Unknown register: %d", Operand->reg);
+      return "(Unknown register)";
+    }
+  } else if (IsImmediate(Operand)) {
+    snprintf(Name, sizeof(Name), "0x%x", (unsigned int)Operand->imm);
+    return Name;
+  } else if (IsMemory(Operand)) {
+    snprintf(
+        Name, sizeof(Name), "%s + 0x%x",
+        GetName(&(cs_arm_op){.type = ARM_OP_REG, .reg = Operand->mem.base}),
+        Operand->mem.disp);
+    return Name;
+  }
+
+  return NULL;
+}
+
+static int DecompileDataProcessing(cs_insn *Instruction) {
+  cs_arm *Arm = &Instruction->detail->arm;
+
+  cs_arm_op *Destination = DestinationOperand(Arm);
+  cs_arm_op *Left = SourceOperand(Arm, 1);
+  cs_arm_op *Right = Arm->op_count > 2 ? SourceOperand(Arm, 2) : NULL;
+  cs_arm_op *ExtraRight = Arm->op_count > 3 ? SourceOperand(Arm, 3) : NULL;
+
+  const char *DestionatName = GetName(Destination);
+  const char *LeftName = Left != NULL ? GetName(Left) : NULL;
+  const char *RightName = Right != NULL ? GetName(Right) : NULL;
+  const char *ExtraRightName = ExtraRight != NULL ? GetName(ExtraRight) : NULL;
+
+  switch (Instruction->id) {
+  case ARM_INS_MOV:
+    AppendLine("%s = %s;", DestionatName, LeftName);
+    break;
+  case ARM_INS_ADD:
+    AppendLine("%s = %s + %s;", DestionatName, LeftName, RightName);
+    break;
+  case ARM_INS_SUB:
+    AppendLine("%s = %s - %s;", DestionatName, LeftName, RightName);
+    break;
+  case ARM_INS_ADC:
+    AppendLine("%s = %s + %s + cpsr.C;", DestionatName, LeftName, RightName);
+    break;
+  case ARM_INS_SBC:
+    AppendLine("%s = %s - %s - (1 - cpsr.C);", DestionatName, LeftName,
+               RightName);
+    break;
+  case ARM_INS_AND:
+    AppendLine("%s = %s & %s;", DestionatName, LeftName, RightName);
+    break;
+  case ARM_INS_EOR:
+    AppendLine("%s = %s ^ %s;", DestionatName, LeftName, RightName);
+    break;
+  case ARM_INS_ORR:
+    AppendLine("%s = %s | %s;", DestionatName, LeftName, RightName);
+    break;
+  case ARM_INS_BIC:
+    AppendLine("%s = %s & ~%s;", DestionatName, LeftName, RightName);
+    break;
+  case ARM_INS_MVN:
+    AppendLine("%s = ~%s;", DestionatName, LeftName);
+    break;
+  case ARM_INS_RSB:
+    AppendLine("%s = %s - %s;", DestionatName, RightName, LeftName);
+    break;
+  case ARM_INS_RSC:
+    AppendLine("%s = %s - %s - (1 - cpsr.C);", DestionatName, RightName,
+               LeftName);
+    break;
+  case ARM_INS_MUL:
+    AppendLine("%s = %s * %s;", DestionatName, LeftName, RightName);
+    break;
+  case ARM_INS_MLA:
+    AppendLine("%s = %s * %s + %s;", DestionatName, LeftName, RightName,
+               ExtraRightName);
+    break;
+  case ARM_INS_MLS:
+    AppendLine("%s = %s - (%s * %s);", DestionatName, ExtraRightName, LeftName,
+               RightName);
+    break;
+  case ARM_INS_UMULL:
+  case ARM_INS_SMULL: {
+    const char *RdLo = GetName(SourceOperand(Arm, 0));
+    const char *RdHi = GetName(SourceOperand(Arm, 1));
+    const char *Rn = GetName(SourceOperand(Arm, 2));
+    const char *Rm = GetName(SourceOperand(Arm, 3));
+
+    if (Instruction->id == ARM_INS_UMULL) {
+      AppendLine("{ uint64_t Result = (uint64_t)%s * (uint64_t)%s;"
+                 " %s = (uint32_t)Result;"
+                 " %s = (uint32_t)(Result >> 32); }",
+                 Rn, Rm, RdLo, RdHi);
+    } else {
+      AppendLine("{ int64_t Result = (int64_t)(int32_t)%s * "
+                 "(int64_t)(int32_t)%s;"
+                 " %s = (uint32_t)Result;"
+                 " %s = (uint32_t)((uint64_t)Result >> 32); }",
+                 Rn, Rm, RdLo, RdHi);
+    }
+    break;
+  }
+  case ARM_INS_UMLAL:
+  case ARM_INS_SMLAL: {
+    const char *RdLo = GetName(SourceOperand(Arm, 0));
+    const char *RdHi = GetName(SourceOperand(Arm, 1));
+    const char *Rn = GetName(SourceOperand(Arm, 2));
+    const char *Rm = GetName(SourceOperand(Arm, 3));
+
+    if (Instruction->id == ARM_INS_UMLAL) {
+      AppendLine("{ uint64_t Result = ((uint64_t)%s << 32) | %s;"
+                 " Result += (uint64_t)%s * (uint64_t)%s;"
+                 " %s = (uint32_t)Result;"
+                 " %s = (uint32_t)(Result >> 32); }",
+                 RdHi, RdLo, Rn, Rm, RdLo, RdHi);
+    } else {
+      AppendLine("{ int64_t Result = (int64_t)(((uint64_t)%s << 32) | %s);"
+                 " Result += (int64_t)(int32_t)%s * (int64_t)(int32_t)%s;"
+                 " %s = (uint32_t)Result;"
+                 " %s = (uint32_t)((uint64_t)Result >> 32); }",
+                 RdHi, RdLo, Rn, Rm, RdLo, RdHi);
+    }
+    break;
+  }
+  case ARM_INS_LSL:
+    AppendLine("%s = %s << %s;", DestionatName, LeftName, RightName);
+    break;
+  case ARM_INS_LSR:
+    AppendLine("%s = %s >> %s;", DestionatName, LeftName, RightName);
+    break;
+  case ARM_INS_ASR:
+    AppendLine("%s = (int32_t)%s >> %s;", DestionatName, LeftName, RightName);
+    break;
+  case ARM_INS_ROR:
+    AppendLine("%s = (%s >> (%s & 31)) | (%s << ((32 - (%s & 31)) & 31));",
+               DestionatName, LeftName, RightName, LeftName, RightName);
+    break;
+  case ARM_INS_RRX:
+    AppendLine("%s = (cpsr.C << 31) | (%s >> 1);", DestionatName, LeftName);
+    break;
+  case ARM_INS_CMP:
+    AppendLine("UpdateFlags(%s - %s);", LeftName, RightName);
+    break;
+  case ARM_INS_CMN:
+    AppendLine("UpdateFlags(%s + %s);", LeftName, RightName);
+    break;
+  case ARM_INS_TST:
+    AppendLine("UpdateFlags(%s & %s);", LeftName, RightName);
+    break;
+  case ARM_INS_TEQ:
+    AppendLine("UpdateFlags(%s ^ %s);", LeftName, RightName);
+    break;
+  }
+
   return YapuOk;
 }
 
@@ -60,6 +255,45 @@ int DecompileInstruction(const uint8_t *Code, size_t CodeSize, size_t Address,
 
   *InstructionSize = Instruction->size;
 
+  int Status = YapuError;
+
+  switch (Instruction->id) {
+  case ARM_INS_MOV:
+  case ARM_INS_ADD:
+  case ARM_INS_SUB:
+  case ARM_INS_ADC:
+  case ARM_INS_SBC:
+  case ARM_INS_AND:
+  case ARM_INS_EOR:
+  case ARM_INS_ORR:
+  case ARM_INS_BIC:
+  case ARM_INS_MVN:
+  case ARM_INS_RSB:
+  case ARM_INS_RSC:
+  case ARM_INS_MUL:
+  case ARM_INS_MLA:
+  case ARM_INS_MLS:
+  case ARM_INS_UMULL:
+  case ARM_INS_SMULL:
+  case ARM_INS_UMLAL:
+  case ARM_INS_SMLAL:
+  case ARM_INS_LSL:
+  case ARM_INS_LSR:
+  case ARM_INS_ASR:
+  case ARM_INS_ROR:
+  case ARM_INS_RRX:
+  case ARM_INS_CMP:
+  case ARM_INS_CMN:
+  case ARM_INS_TST:
+  case ARM_INS_TEQ:
+    Status = DecompileDataProcessing(Instruction);
+    break;
+  default:
+    LogError("Unsupported instruction");
+    cs_free(Instruction, Count);
+    return YapuError;
+  }
+
   cs_free(Instruction, Count);
-  return YapuOk;
+  return Status;
 }
