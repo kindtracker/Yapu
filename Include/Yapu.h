@@ -1,10 +1,12 @@
 #pragma once
+#include <capstone/capstone.h>
 #include <stdarg.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
 #define YapuOk 1
-#define YapuFail 0
+#define YapuError 0
 
 #define Malloc(Size)                                                           \
   ({                                                                           \
@@ -40,3 +42,7 @@ int Log(int Level, const char *FileName, int Line, const char *Format, ...);
 int LogSetLevel(int Level);
 
 void DecompileElfFile(const char *File, size_t FileSize);
+int DecompilerInitialize(cs_mode Mode);
+void DecompilerShutdown(void);
+int DecompileInstruction(const uint8_t *Code, size_t CodeSize, size_t Address,
+                         size_t *InstructionSize);

@@ -10,6 +10,7 @@ local Output = "yapu"
 
 local CFiles = {
 	"Source/Main.c",
+	"Source/Decompiler/DecompilerLoader.c",
 	"Source/Decompiler/Decompiler.c",
 	"Source/Helpers/File.c",
 	"Source/Logging/Logger.c",
