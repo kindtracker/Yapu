@@ -35,8 +35,6 @@ int main(int Argc, char *Argv[]) {
 
   AppendLine("#include \"Runtime.h\"");
 
-  // can you implement ConextType and GetContext
-
   AppendLine("int FetchDecodeExecuteStore(ContextType *Context) {");
   AppendLine("switch (r15) {");
 
