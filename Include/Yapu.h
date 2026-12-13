@@ -37,6 +37,8 @@ enum {
   LogFatalLevel
 };
 
+extern FILE *TargetFile;
+
 const char *Fopen(const char *FileName, const char *Mode, size_t *FileSize);
 int Log(int Level, const char *FileName, int Line, const char *Format, ...);
 int LogSetLevel(int Level);

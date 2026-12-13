@@ -21,17 +21,18 @@ csh Handle;
 
 bool ThumbMode = true;
 
-static int AppendLine(const char *Format, ...) {
+int AppendLine(const char *Format, ...) {
   va_list Args;
   va_start(Args, Format);
-  vprintf(Format, Args);
-  printf("\n");
+  vfprintf(TargetFile, Format, Args);
+  fprintf(TargetFile, "\n");
   va_end(Args);
   return YapuOk;
 }
 
 static const char *GetName(cs_arm_op *Operand) {
   static char Name[64];
+  memset(Name, sizeof(Name), 0);
 
   if (IsRegister(Operand)) {
     switch (Operand->reg) {
@@ -94,12 +95,57 @@ static const char *GetName(cs_arm_op *Operand) {
   return NULL;
 }
 
+static const char *GetCondition(cs_arm *Arm) {
+  switch (Arm->cc) {
+  case ARM_CC_EQ:
+    return "cpsr.Z";
+  case ARM_CC_NE:
+    return "!cpsr.Z";
+  case ARM_CC_HS:
+    return "cpsr.C";
+  case ARM_CC_LO:
+    return "!cpsr.C";
+  case ARM_CC_MI:
+    return "cpsr.N";
+  case ARM_CC_PL:
+    return "!cpsr.N";
+  case ARM_CC_VS:
+    return "cpsr.V";
+  case ARM_CC_VC:
+    return "!cpsr.V";
+  case ARM_CC_HI:
+    return "(cpsr.C && !cpsr.Z)";
+  case ARM_CC_LS:
+    return "(!cpsr.C || cpsr.Z)";
+  case ARM_CC_GE:
+    return "(cpsr.N == cpsr.V)";
+  case ARM_CC_LT:
+    return "(cpsr.N != cpsr.V)";
+  case ARM_CC_GT:
+    return "(!cpsr.Z && cpsr.N == cpsr.V)";
+  case ARM_CC_LE:
+    return "(cpsr.Z || cpsr.N != cpsr.V)";
+  case ARM_CC_AL:
+  case ARM_CC_INVALID:
+    return NULL;
+  default:
+    return NULL;
+  }
+}
+
 static int DecompileDataProcessing(cs_insn *Instruction) {
   cs_arm *Arm = &Instruction->detail->arm;
 
   cs_arm_op *Destination = DestinationOperand(Arm);
-  cs_arm_op *Left = SourceOperand(Arm, 1);
-  cs_arm_op *Right = Arm->op_count > 2 ? SourceOperand(Arm, 2) : NULL;
+
+  bool TwoOperand = Arm->op_count == 2 && (Instruction->id == ARM_INS_ADD ||
+                                           Instruction->id == ARM_INS_SUB);
+
+  cs_arm_op *Left = TwoOperand ? Destination : SourceOperand(Arm, 1);
+  cs_arm_op *Right = TwoOperand          ? SourceOperand(Arm, 1)
+                     : Arm->op_count > 2 ? SourceOperand(Arm, 2)
+                                         : NULL;
+
   cs_arm_op *ExtraRight = Arm->op_count > 3 ? SourceOperand(Arm, 3) : NULL;
 
   const char *DestionatName = GetName(Destination);
@@ -178,6 +224,11 @@ static int DecompileDataProcessing(cs_insn *Instruction) {
       AppendLine("%s = (uint32_t)((uint64_t)Result >> 32);", RdHi);
     }
 
+    if (Arm->update_flags) {
+      AppendLine("cpsr.N = (Result >> 63) & 1;");
+      AppendLine("cpsr.Z = (Result == 0);");
+    }
+
     AppendLine("}");
 
     break;
@@ -206,6 +257,11 @@ static int DecompileDataProcessing(cs_insn *Instruction) {
       AppendLine("%s = (uint32_t)((uint64_t)Result >> 32);", RdHi);
     }
 
+    if (Arm->update_flags) {
+      AppendLine("cpsr.N = (Result >> 63) & 1;");
+      AppendLine("cpsr.Z = (Result == 0);");
+    }
+
     AppendLine("}");
 
     break;
@@ -227,17 +283,33 @@ static int DecompileDataProcessing(cs_insn *Instruction) {
     AppendLine("%s = (cpsr.C << 31) | (%s >> 1);", DestionatName, LeftName);
     break;
   case ARM_INS_CMP:
-    AppendLine("UpdateFlags(%s - %s);", LeftName, RightName);
+    AppendLine("UpdateFlags(Context, %s - %s);", LeftName, RightName);
     break;
   case ARM_INS_CMN:
-    AppendLine("UpdateFlags(%s + %s);", LeftName, RightName);
+    AppendLine("UpdateFlags(Context, %s + %s);", LeftName, RightName);
     break;
   case ARM_INS_TST:
-    AppendLine("UpdateFlags(%s & %s);", LeftName, RightName);
+    AppendLine("UpdateFlags(Context, %s & %s);", LeftName, RightName);
     break;
   case ARM_INS_TEQ:
-    AppendLine("UpdateFlags(%s ^ %s);", LeftName, RightName);
+    AppendLine("UpdateFlags(Context, %s ^ %s);", LeftName, RightName);
     break;
+  }
+
+  switch (Instruction->id) {
+  case ARM_INS_CMP:
+  case ARM_INS_CMN:
+  case ARM_INS_TST:
+  case ARM_INS_TEQ:
+  case ARM_INS_UMULL:
+  case ARM_INS_SMULL:
+  case ARM_INS_UMLAL:
+  case ARM_INS_SMLAL:
+    break;
+  default:
+    if (Arm->update_flags) {
+      AppendLine("UpdateFlags(Context, %s);", DestionatName);
+    }
   }
 
   return YapuOk;
@@ -282,7 +354,8 @@ static int DecompileLoadStore(cs_insn *Instruction) {
 
     for (unsigned int i = 0; i < Count; i++) {
       const char *Register = GetName(SourceOperand(Arm, i));
-      AppendLine("MemoryWrite32(Address + (%u * 4), %s);", i, Register);
+      AppendLine("MemoryWrite32(Context, Address + (%u * 4), %s);", i,
+                 Register);
     }
 
     AppendLine("r13 = Address;");
@@ -296,7 +369,8 @@ static int DecompileLoadStore(cs_insn *Instruction) {
 
     for (unsigned int i = 0; i < Count; i++) {
       const char *Register = GetName(SourceOperand(Arm, i));
-      AppendLine("%s = MemoryRead32(Address + (%u * 4));", Register, i);
+      AppendLine("%s = MemoryRead32(Context, Address + (%u * 4));", Register,
+                 i);
     }
 
     AppendLine("r13 = Address + (%u * 4);", Count);
@@ -315,44 +389,89 @@ static int DecompileLoadStore(cs_insn *Instruction) {
     cs_arm_op *Memory = SourceOperand(Arm, 1);
 
     const char *RegisterName = GetName(Register);
-    const char *MemoryName = GetName(Memory);
+    const char *BaseName =
+        GetName(&(cs_arm_op){.type = ARM_OP_REG, .reg = Memory->mem.base});
+
+    char Offset[64];
+    char Address[128];
+    char Writeback[128];
+
+    if (Arm->post_index) {
+      cs_arm_op *PostIndex = SourceOperand(Arm, 2);
+
+      if (IsImmediate(PostIndex)) {
+        snprintf(Offset, sizeof(Offset), "0x%x",
+                 (unsigned int)(PostIndex->imm < 0 ? -PostIndex->imm
+                                                   : PostIndex->imm));
+      } else if (IsRegister(PostIndex)) {
+        snprintf(Offset, sizeof(Offset), "%s", GetName(PostIndex));
+      } else {
+        LogError("Unsupported post-index operand");
+        return YapuError;
+      }
+
+      snprintf(Address, sizeof(Address), "%s", BaseName);
+
+      snprintf(Writeback, sizeof(Writeback), "%s %s %s", BaseName,
+               PostIndex->subtracted ? "-" : "+", Offset);
+    } else {
+      if (Memory->mem.index != ARM_REG_INVALID) {
+        snprintf(Offset, sizeof(Offset), "%s",
+                 cs_reg_name(Handle, Memory->mem.index));
+      } else {
+        snprintf(Offset, sizeof(Offset), "0x%x",
+                 (unsigned int)(Memory->mem.disp < 0 ? -Memory->mem.disp
+                                                     : Memory->mem.disp));
+      }
+
+      if (Memory->mem.disp != 0 || Memory->mem.index != ARM_REG_INVALID) {
+        snprintf(Address, sizeof(Address), "%s %s %s", BaseName,
+                 Memory->subtracted || Memory->mem.disp < 0 ? "-" : "+",
+                 Offset);
+      } else {
+        snprintf(Address, sizeof(Address), "%s", BaseName);
+      }
+
+      snprintf(Writeback, sizeof(Writeback), "%s", Address);
+    }
+
+    AppendLine("{");
+    AppendLine("uint32_t Address = %s;", Address);
 
     switch (Instruction->id) {
     case ARM_INS_LDR:
-      AppendLine("%s = MemoryRead32(%s);", RegisterName, MemoryName);
+      AppendLine("%s = MemoryRead32(Context, Address);", RegisterName);
       break;
     case ARM_INS_LDRB:
-      AppendLine("%s = MemoryRead8(%s);", RegisterName, MemoryName);
+      AppendLine("%s = MemoryRead8(Context, Address);", RegisterName);
       break;
     case ARM_INS_LDRH:
-      AppendLine("%s = MemoryRead16(%s);", RegisterName, MemoryName);
+      AppendLine("%s = MemoryRead16(Context, Address);", RegisterName);
       break;
     case ARM_INS_LDRSB:
-      AppendLine("%s = (int32_t)(int8_t)MemoryRead8(%s);", RegisterName,
-                 MemoryName);
+      AppendLine("%s = (int32_t)(int8_t)MemoryRead8(Context, Address);",
+                 RegisterName);
       break;
     case ARM_INS_LDRSH:
-      AppendLine("%s = (int32_t)(int16_t)MemoryRead16(%s);", RegisterName,
-                 MemoryName);
+      AppendLine("%s = (int32_t)(int16_t)MemoryRead16(Context, Address);",
+                 RegisterName);
       break;
     case ARM_INS_STR:
-      AppendLine("MemoryWrite32(%s, %s);", MemoryName, RegisterName);
+      AppendLine("MemoryWrite32(Context, Address, %s);", RegisterName);
       break;
     case ARM_INS_STRB:
-      AppendLine("MemoryWrite8(%s, %s);", MemoryName, RegisterName);
+      AppendLine("MemoryWrite8(Context, Address, %s);", RegisterName);
       break;
     case ARM_INS_STRH:
-      AppendLine("MemoryWrite16(%s, %s);", MemoryName, RegisterName);
+      AppendLine("MemoryWrite16(Context, Address, %s);", RegisterName);
       break;
     }
 
     if (Arm->writeback) {
-      const char *BaseName =
-          GetName(&(cs_arm_op){.type = ARM_OP_REG, .reg = Memory->mem.base});
-
-      AppendLine("%s = %s;", BaseName, MemoryName);
+      AppendLine("%s = %s;", BaseName, Writeback);
     }
 
+    AppendLine("}");
     break;
   }
   }
@@ -365,14 +484,11 @@ static int DecompileSystem(cs_insn *Instruction) {
 
   cs_arm_op *Source = Operand(Arm, 0);
 
-  const char *SourceName = GetName(Source);
+  const char *ImmediateName = GetName(Source);
 
   switch (Instruction->id) {
   case ARM_INS_SVC:
-    AppendLine("{");
-    AppendLine("ContextType *Context = GetContext();");
-    AppendLine("Svc(Context, %s);", SourceName);
-    AppendLine("}");
+    AppendLine("Svc(Context, %s);", ImmediateName);
     break;
   }
 
@@ -418,6 +534,19 @@ int DecompileInstruction(const uint8_t *Code, size_t CodeSize, size_t Address,
   *InstructionSize = Instruction->size;
 
   int Status = YapuError;
+
+  cs_arm *Arm = &Instruction->detail->arm;
+
+  AppendLine("case 0x%x:", Instruction->address);
+
+  AppendLine("// 0x%08X: %s %s", (uint32_t)Instruction->address,
+             Instruction->mnemonic, Instruction->op_str);
+
+  const char *ConditionName = GetCondition(Arm);
+
+  if (ConditionName) {
+    AppendLine("if (%s) {", ConditionName);
+  }
 
   switch (Instruction->id) {
   case ARM_INS_B:
@@ -476,6 +605,12 @@ int DecompileInstruction(const uint8_t *Code, size_t CodeSize, size_t Address,
     LogError("Unsupported instruction");
     cs_free(Instruction, Count);
     return YapuError;
+  }
+
+  AppendLine("break;");
+
+  if (ConditionName) {
+    AppendLine("}");
   }
 
   cs_free(Instruction, Count);
