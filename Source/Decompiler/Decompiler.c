@@ -332,7 +332,7 @@ static int DecompileBranching(cs_insn *Instruction) {
     switch (Instruction->id) {
     case ARM_INS_BX:
     case ARM_INS_BLX:
-      AppendLine("ThumbMode = (%s & 1u) != 0;", TargetName);
+      AppendLine("thumb = (%s & 1u) != 0;", TargetName);
       break;
     }
     AppendLine("r15 = %s;", TargetName);

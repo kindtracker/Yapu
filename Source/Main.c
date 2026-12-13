@@ -4,8 +4,6 @@
 
 FILE *TargetFile;
 
-int AppendLine(const char *Format, ...);
-
 int main(int Argc, char *Argv[]) {
   char *FilePath = NULL;
 
@@ -35,15 +33,7 @@ int main(int Argc, char *Argv[]) {
 
   AppendLine("#include \"Runtime.h\"");
 
-  AppendLine("int FetchDecodeExecuteStore(ContextType *Context) {");
-  AppendLine("switch (r15) {");
-
   DecompileElfFile(ExecutableFile, FileSize);
-
-  AppendLine("default:");
-  AppendLine("return 1;");
-  AppendLine("}");
-  AppendLine("}");
 
   free(ExecutableFile);
 

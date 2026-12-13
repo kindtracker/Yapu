@@ -2,6 +2,88 @@
 #include <elf.h>
 #include <stdio.h>
 
+int AppendLine(const char *Format, ...);
+
+static void GenerateMemoryWrites(const uint8_t *Data, uint32_t Address,
+                                 size_t Size) {
+  while (Size > 0) {
+    if (Size >= 4 && (Address & 3) == 0) {
+      uint32_t Value;
+      memcpy(&Value, Data, sizeof(Value));
+
+      AppendLine("MemoryWrite32(&Context, 0x%08X, 0x%08X);", Address, Value);
+
+      Data += 4;
+      Address += 4;
+      Size -= 4;
+    } else if (Size >= 2 && (Address & 1) == 0) {
+      uint16_t Value;
+      memcpy(&Value, Data, sizeof(Value));
+
+      AppendLine("MemoryWrite16(&Context, 0x%08X, 0x%04X);", Address, Value);
+
+      Data += 2;
+      Address += 2;
+      Size -= 2;
+    } else {
+      AppendLine("MemoryWrite8(&Context, 0x%08X, 0x%02X);", Address, *Data);
+
+      Data++;
+      Address++;
+      Size--;
+    }
+  }
+}
+
+void GenerateMainFunction(const char *File, size_t FileSize,
+                          const Elf32_Ehdr *Header, const Elf32_Phdr *Phdr) {
+  (void)FileSize;
+
+  AppendLine("int GeneratedMainFunction(int Argc, char *Argv[]) {");
+  AppendLine("(void)Argc;");
+  AppendLine("(void)Argv;");
+  AppendLine("ContextType Context = {0};");
+
+  for (int Idx = 0; Idx < Header->e_phnum; Idx++) {
+    const Elf32_Phdr *Ph = &Phdr[Idx];
+
+    if (Ph->p_type != PT_LOAD || Ph->p_memsz == 0) {
+      continue;
+    }
+
+    if (Ph->p_filesz > 0) {
+      GenerateMemoryWrites((const uint8_t *)File + Ph->p_offset, Ph->p_vaddr,
+                           Ph->p_filesz);
+    }
+
+    size_t BssSize = Ph->p_memsz - Ph->p_filesz;
+
+    if (BssSize > 0) {
+      static const uint8_t ZeroBuffer[4096] = {0};
+
+      uint32_t BssAddress = Ph->p_vaddr + Ph->p_filesz;
+
+      while (BssSize > 0) {
+        size_t Chunk =
+            BssSize < sizeof(ZeroBuffer) ? BssSize : sizeof(ZeroBuffer);
+
+        GenerateMemoryWrites(ZeroBuffer, BssAddress, Chunk);
+
+        BssAddress += Chunk;
+        BssSize -= Chunk;
+      }
+    }
+  }
+
+  AppendLine("Context.Registers[15] = 0x%08X;", Header->e_entry & ~1u);
+  AppendLine("Context.ThumbMode = %s;",
+             (Header->e_entry & 1) ? "true" : "false");
+  AppendLine("while (FetchDecodeExecuteStore(&Context) == 1) {");
+  AppendLine("}");
+  AppendLine("return 0;");
+  AppendLine("}");
+}
+
 void DecompileElfFile(const char *File, size_t FileSize) {
   if (File == NULL || FileSize < sizeof(Elf32_Ehdr)) {
     LogError("Invalid ELF (File too small)");
@@ -89,16 +171,21 @@ void DecompileElfFile(const char *File, size_t FileSize) {
     return;
   }
 
-  if (DecompilerInitialize(Mode) != YapuOk)
+  if (DecompilerInitialize(Mode) != YapuOk) {
     return;
+  }
+
+  AppendLine("int FetchDecodeExecuteStore(ContextType *Context) {");
+  AppendLine("switch (r15) {");
 
   uint8_t ZeroBuffer[4096] = {0};
 
   for (int Idx = 0; Idx < Header->e_phnum; Idx++) {
     const Elf32_Phdr *Ph = &Phdr[Idx];
 
-    if (Ph->p_type != PT_LOAD || Ph->p_memsz == 0)
+    if (Ph->p_type != PT_LOAD || Ph->p_memsz == 0) {
       continue;
+    }
 
     /*CpuMemoryWriteBytes(Process->Context, Ph->p_vaddr,
                         (const uint8_t *)File + Ph->p_offset, Ph->p_filesz);*/
@@ -117,8 +204,9 @@ void DecompileElfFile(const char *File, size_t FileSize) {
       BssSize -= Chunk;
     }
 
-    if (!(Ph->p_flags & PF_X) || Ph->p_filesz == 0)
+    if (!(Ph->p_flags & PF_X) || Ph->p_filesz == 0) {
       continue;
+    }
 
     uint32_t CodeAddress = Ph->p_vaddr;
     size_t CodeSize = Ph->p_filesz;
@@ -150,6 +238,14 @@ void DecompileElfFile(const char *File, size_t FileSize) {
       Offset += InstructionSize;
     }
   }
+
+  AppendLine("default:");
+  AppendLine("return 0;");
+  AppendLine("}");
+  AppendLine("return 1;");
+  AppendLine("}");
+
+  GenerateMainFunction(File, FileSize, Header, Phdr);
 
   LogInfo("Entry: 0x%08X", Header->e_entry & ~1u);
 

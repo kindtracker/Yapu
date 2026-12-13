@@ -1,5 +1,6 @@
 #pragma once
 #include <capstone/capstone.h>
+#include <elf.h>
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -48,3 +49,6 @@ int DecompilerInitialize(cs_mode Mode);
 void DecompilerShutdown(void);
 int DecompileInstruction(const uint8_t *Code, size_t CodeSize, size_t Address,
                          size_t *InstructionSize);
+int AppendLine(const char *Format, ...);
+void GenerateMainFunction(const char *File, size_t FileSize,
+                          const Elf32_Ehdr *Header, const Elf32_Phdr *Phdr);

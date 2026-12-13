@@ -15,6 +15,7 @@ typedef struct {
 typedef struct {
   uint32_t Registers[16];
   CpsrType Cpsr;
+  bool ThumbMode;
 } ContextType;
 
 #define r0 (Context->Registers[0])
@@ -50,7 +51,7 @@ typedef struct {
 #define r30 (Context->Registers[30])
 #define r31 (Context->Registers[31])
 #define cpsr (Context->Cpsr)
-#define Cpsr (Context->Cpsr)
+#define thumb (Context->ThumbMode)
 
 uint8_t MemoryRead8(ContextType *Context, uint32_t Address);
 uint16_t MemoryRead16(ContextType *Context, uint32_t Address);
@@ -62,3 +63,4 @@ void Svc(ContextType *Context, uint32_t Immediate);
 void UpdateFlags(ContextType *Context, uint32_t Value);
 
 int FetchDecodeExecuteStore(ContextType *Context);
+int GeneratedMainFunction(int Argc, char *Argv[]);
