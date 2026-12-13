@@ -2,6 +2,7 @@
 #include <capstone/arm.h>
 #include <capstone/capstone.h>
 #include <stdarg.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 
@@ -17,6 +18,8 @@ csh Handle;
 #define IsMemory(Operand) ((Operand)->type == ARM_OP_MEM)
 #define IsRegisterOrImmediate(Operand)                                         \
   (IsRegister(Operand) || IsImmediate(Operand))
+
+bool ThumbMode = true;
 
 static int AppendLine(const char *Format, ...) {
   va_list Args;
@@ -221,7 +224,38 @@ static int DecompileDataProcessing(cs_insn *Instruction) {
   return YapuOk;
 }
 
+static int DecompileBranching(cs_insn *Instruction) {
+  cs_arm *Arm = &Instruction->detail->arm;
+
+  cs_arm_op *Target = DestinationOperand(Arm);
+
+  const char *TargetName = GetName(Target);
+
+  switch (Instruction->id) {
+  case ARM_INS_BL:
+  case ARM_INS_BLX:
+    AppendLine("r14 = r15 - %d;", ThumbMode ? 2 : 4);
+    __attribute__((fallthrough));
+  case ARM_INS_B:
+  case ARM_INS_BX:
+    switch (Instruction->id) {
+    case ARM_INS_BX:
+    case ARM_INS_BLX:
+      AppendLine("ThumbMode = (%s & 1u) != 0;", TargetName);
+      break;
+    }
+    AppendLine("r15 = %s;", TargetName);
+    break;
+  }
+
+  return YapuOk;
+}
+
 int DecompilerInitialize(cs_mode Mode) {
+  if (Mode == CS_MODE_THUMB) {
+    ThumbMode = true;
+  }
+
   if (cs_open(CS_ARCH_ARM, Mode | CS_MODE_LITTLE_ENDIAN, &Handle) !=
       CS_ERR_OK) {
     LogError("Failed to initialize Capstone");
@@ -258,6 +292,12 @@ int DecompileInstruction(const uint8_t *Code, size_t CodeSize, size_t Address,
   int Status = YapuError;
 
   switch (Instruction->id) {
+  case ARM_INS_B:
+  case ARM_INS_BL:
+  case ARM_INS_BX:
+  case ARM_INS_BLX:
+    Status = DecompileBranching(Instruction);
+    break;
   case ARM_INS_MOV:
   case ARM_INS_ADD:
   case ARM_INS_SUB:
