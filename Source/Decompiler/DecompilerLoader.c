@@ -80,6 +80,7 @@ void GenerateMainFunction(const char *File, size_t FileSize,
   AppendLine("Context.ThumbMode = %s;",
              (Header->e_entry & 1) ? "true" : "false");
   AppendLine("while (FetchDecodeExecuteStore(&Context) == 1) {");
+  AppendLine(";");
   AppendLine("}");
   AppendLine("return 0;");
   AppendLine("}");

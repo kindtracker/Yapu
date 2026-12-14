@@ -299,10 +299,19 @@ static int DecompileDataProcessing(cs_insn *Instruction) {
     AppendLine("%s = (cpsr.C << 31) | (%s >> 1);", DestinationName, LeftName);
     break;
   case ARM_INS_CMP:
-    AppendLine("UpdateFlags(Context, %s - %s);", LeftName, RightName);
+    AppendLine("{");
+    AppendLine("uint32_t Result = %s - %s;", LeftName, RightName);
+    AppendLine("UpdateArithmeticFlags(Context, %s, %s, Result, true, 1);",
+               LeftName, RightName);
+    AppendLine("}");
     break;
+
   case ARM_INS_CMN:
-    AppendLine("UpdateFlags(Context, %s + %s);", LeftName, RightName);
+    AppendLine("{");
+    AppendLine("uint32_t Result = %s + %s;");
+    AppendLine("UpdateArithmeticFlags(Context, %s, %s, Result, false, 1);",
+               LeftName, RightName);
+    AppendLine("}");
     break;
   case ARM_INS_TST:
     AppendLine("UpdateFlags(Context, %s & %s);", LeftName, RightName);
@@ -324,7 +333,72 @@ static int DecompileDataProcessing(cs_insn *Instruction) {
     break;
   default:
     if (Arm->update_flags) {
-      AppendLine("UpdateFlags(Context, %s);", DestinationName);
+      switch (Instruction->id) {
+      case ARM_INS_ADD:
+      case ARM_INS_ADC:
+      case ARM_INS_SUB:
+      case ARM_INS_SBC:
+      case ARM_INS_RSB:
+      case ARM_INS_RSC:
+        AppendLine("{");
+        AppendLine("uint32_t CarryIn = cpsr.C;");
+        AppendLine("uint32_t Result = %s;", DestinationName);
+
+        switch (Instruction->id) {
+        case ARM_INS_ADD:
+          AppendLine(
+              "UpdateArithmeticFlags(Context, %s, %s, Result, false, 1);",
+              LeftName, RightName);
+          break;
+        case ARM_INS_ADC:
+          AppendLine(
+              "UpdateArithmeticFlags(Context, %s, %s, Result, false, CarryIn);",
+              LeftName, RightName);
+          break;
+        case ARM_INS_SUB:
+          AppendLine("UpdateArithmeticFlags(Context, %s, %s, Result, true, 1);",
+                     LeftName, RightName);
+          break;
+        case ARM_INS_SBC:
+          AppendLine(
+              "UpdateArithmeticFlags(Context, %s, %s, Result, true, CarryIn);",
+              LeftName, RightName);
+          break;
+        case ARM_INS_RSB:
+          AppendLine("UpdateArithmeticFlags(Context, %s, %s, Result, true, 1);",
+                     RightName, LeftName);
+          break;
+        case ARM_INS_RSC:
+          AppendLine(
+              "UpdateArithmeticFlags(Context, %s, %s, Result, true, CarryIn);",
+              RightName, LeftName);
+          break;
+        }
+
+        AppendLine("}");
+        break;
+      case ARM_INS_MUL:
+      case ARM_INS_MLA:
+      case ARM_INS_MLS:
+        AppendLine("UpdateFlags(Context, %s);", DestinationName);
+        break;
+      case ARM_INS_MOV:
+      case ARM_INS_MOVS:
+      case ARM_INS_AND:
+      case ARM_INS_EOR:
+      case ARM_INS_ORR:
+      case ARM_INS_BIC:
+      case ARM_INS_MVN:
+      case ARM_INS_LSL:
+      case ARM_INS_LSR:
+      case ARM_INS_ASR:
+      case ARM_INS_ROR:
+      case ARM_INS_RRX:
+        AppendLine("UpdateFlags(Context, %s);", DestinationName);
+        break;
+      default:
+        break;
+      }
     }
     break;
   }

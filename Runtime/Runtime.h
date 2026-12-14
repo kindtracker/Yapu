@@ -63,6 +63,8 @@ void MemoryWrite16(ContextType *Context, uint32_t Address, uint16_t Value);
 void MemoryWrite32(ContextType *Context, uint32_t Address, uint32_t Value);
 void Svc(ContextType *Context, uint32_t Immediate);
 void UpdateFlags(ContextType *Context, uint32_t Value);
+void UpdateArithmeticFlags(ContextType *Context, uint32_t Left, uint32_t Right,
+                           uint32_t Result, bool Subtract, uint32_t CarryIn);
 
 int FetchDecodeExecuteStore(ContextType *Context);
 int GeneratedMainFunction(int Argc, char *Argv[]);
