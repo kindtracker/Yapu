@@ -3,7 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 
-uint8_t Memory[1024 * 1024];
+uint8_t Memory[MemorySize];
 
 uint8_t MemoryRead8(ContextType *Context, uint32_t Address) {
   uint8_t Result;

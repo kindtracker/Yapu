@@ -53,6 +53,8 @@ typedef struct {
 #define cpsr (Context->Cpsr)
 #define thumb (Context->ThumbMode)
 
+#define MemorySize (1024 * 1024)
+
 uint8_t MemoryRead8(ContextType *Context, uint32_t Address);
 uint16_t MemoryRead16(ContextType *Context, uint32_t Address);
 uint32_t MemoryRead32(ContextType *Context, uint32_t Address);
