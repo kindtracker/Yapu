@@ -66,6 +66,15 @@ typedef struct {
     Memory;                                                                    \
   })
 
+#define Realloc(Pointer, Size)                                                 \
+  ({                                                                           \
+    void *Memory = realloc(Pointer, Size);                                     \
+    if (Memory == NULL) {                                                      \
+      LogError("Failed to reallocate %zu bytes of memory", Size);              \
+    }                                                                          \
+    Memory;                                                                    \
+  })
+
 #define Free(Pointer) free(Pointer)
 #define StrDup(String) strcpy(Malloc(strlen((char *)String) + 1), String)
 
@@ -84,8 +93,9 @@ typedef struct {
 #define Write32(Address, Value) MemoryWrite32(Context, Address, Value)
 
 #define ReadBytes(Address, Size) MemoryReadBytes(Context, Address, Size)
-#define WriteBytes(Address, Value)                                             \
-  MemoryWritBytes(Context, Address, Size, Bytes)
+#define WriteBytes(Address, Size, Bytes)                                       \
+  MemoryWriteBytes(Context, Address, Size, Bytes)
+#define ReadString(Address) MemoryReadString(Context, Address)
 
 #define YapuOk 1
 #define YapuError 0
