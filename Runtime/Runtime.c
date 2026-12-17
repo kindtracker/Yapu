@@ -1,6 +1,7 @@
 #include "Runtime.h"
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 uint8_t Memory[MemorySize];
@@ -35,8 +36,53 @@ void MemoryWrite32(ContextType *Context, uint32_t Address, uint32_t Value) {
   memcpy(Memory + Address, &Value, sizeof(uint32_t));
 }
 
+uint8_t *MemoryReadBytes(ContextType *Context, uint32_t Address,
+                         uint32_t Size) {
+  uint8_t *Bytes = Malloc(Size);
+
+  for (uint32_t Pointer = Address, Idx = 0; Idx < Size; Pointer++) {
+    uint8_t Byte = MemoryRead8(Context, Pointer);
+    Bytes[Idx] = Byte;
+
+    Idx++;
+  }
+
+  return Bytes;
+}
+
+void MemoryWriteBytes(ContextType *Context, uint32_t Address, uint32_t Size,
+                      uint8_t *Bytes) {
+  for (int Pointer = Address, Idx = 0; Idx < Size; Pointer++) {
+    uint8_t Byte = Bytes[Idx];
+    MemoryWrite8(Context, Pointer, Byte);
+
+    Idx++;
+  }
+}
+
+// 0x4
+uint32_t SvcWrite(ContextType *Context) {
+  uint32_t Size = r2;
+  uint8_t *Buffer = ReadBytes(r1, Size);
+  fwrite(Buffer, 1, Size, stdout);
+  free(Buffer);
+
+  return 0;
+}
+
 void Svc(ContextType *Context, uint32_t Immediate) {
-  printf("Svc Number: %d\n", r7);
+  printf("Svc Number: %d\n", svcnumber);
+
+  uint32_t Status;
+
+  switch (svcnumber) {
+  case 0x4: {
+    Status = SvcWrite(Context);
+    return;
+  }
+  }
+
+  r0 = Status;
 }
 
 void UpdateFlags(ContextType *Context, uint32_t Value) {
