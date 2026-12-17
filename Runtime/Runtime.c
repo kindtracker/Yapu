@@ -5,10 +5,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/ioctl.h>
 #include <sys/mount.h>
 #include <sys/ptrace.h>
 #include <sys/stat.h>
 #include <sys/times.h>
+#include <termios.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -16,76 +18,146 @@
 
 uint8_t Memory[MemorySize];
 
+static bool MemoryRangeValid(uint32_t Address, uint32_t Size) {
+  return Address <= MemorySize && Size <= MemorySize - Address;
+}
+
 uint8_t MemoryRead8(ContextType *Context, uint32_t Address) {
-  uint8_t Result;
+  uint8_t Result = 0;
+
+  if (!MemoryRangeValid(Address, sizeof(uint8_t))) {
+    return 0;
+  }
+
   memcpy(&Result, Memory + Address, sizeof(uint8_t));
   return Result;
 }
 
 uint16_t MemoryRead16(ContextType *Context, uint32_t Address) {
-  uint16_t Result;
+  uint16_t Result = 0;
+
+  if (!MemoryRangeValid(Address, sizeof(uint16_t))) {
+    return 0;
+  }
+
   memcpy(&Result, Memory + Address, sizeof(uint16_t));
   return Result;
 }
 
 uint32_t MemoryRead32(ContextType *Context, uint32_t Address) {
-  uint32_t Result;
+  uint32_t Result = 0;
+
+  if (!MemoryRangeValid(Address, sizeof(uint32_t))) {
+    return 0;
+  }
+
   memcpy(&Result, Memory + Address, sizeof(uint32_t));
   return Result;
 }
 
 void MemoryWrite8(ContextType *Context, uint32_t Address, uint8_t Value) {
+  if (!MemoryRangeValid(Address, sizeof(uint8_t))) {
+    return;
+  }
+
   memcpy(Memory + Address, &Value, sizeof(uint8_t));
 }
 
 void MemoryWrite16(ContextType *Context, uint32_t Address, uint16_t Value) {
+  if (!MemoryRangeValid(Address, sizeof(uint16_t))) {
+    return;
+  }
+
   memcpy(Memory + Address, &Value, sizeof(uint16_t));
 }
 
 void MemoryWrite32(ContextType *Context, uint32_t Address, uint32_t Value) {
+  if (!MemoryRangeValid(Address, sizeof(uint32_t))) {
+    return;
+  }
+
   memcpy(Memory + Address, &Value, sizeof(uint32_t));
 }
 
 uint8_t *MemoryReadBytes(ContextType *Context, uint32_t Address,
                          uint32_t Size) {
+  if (!MemoryRangeValid(Address, Size)) {
+    return NULL;
+  }
+
   uint8_t *Bytes = Malloc(Size);
 
-  for (uint32_t Pointer = Address, Idx = 0; Idx < Size; Pointer++) {
-    uint8_t Byte = MemoryRead8(Context, Pointer);
-    Bytes[Idx] = Byte;
-    Idx++;
+  if (Bytes == NULL) {
+    return NULL;
   }
+
+  memcpy(Bytes, Memory + Address, Size);
 
   return Bytes;
 }
 
 void MemoryWriteBytes(ContextType *Context, uint32_t Address, uint32_t Size,
                       uint8_t *Bytes) {
-  for (int Pointer = Address, Idx = 0; Idx < Size; Pointer++) {
-    uint8_t Byte = Bytes[Idx];
-    MemoryWrite8(Context, Pointer, Byte);
-    Idx++;
+  if (!MemoryRangeValid(Address, Size) || (Size != 0 && Bytes == NULL)) {
+    return;
   }
+
+  memcpy(Memory + Address, Bytes, Size);
 }
 
 char *MemoryReadString(ContextType *Context, uint32_t Address) {
+  if (!MemoryRangeValid(Address, 1)) {
+    return NULL;
+  }
+
   uint32_t Size = 0;
   uint32_t Capacity = 256;
   char *String = Malloc(Capacity);
-  char Character;
 
-  while (Character != '\0') {
-    Character = Read8(Address + Size);
-
-    if (Size >= Capacity) {
-      Capacity *= 2;
-      String = Realloc(String, Capacity);
-    }
-
-    String[Size++] = Character;
+  if (String == NULL) {
+    return NULL;
   }
 
-  return String;
+  while (Address + Size < MemorySize) {
+    if (Size + 1 >= Capacity) {
+      Capacity *= 2;
+
+      char *NewString = Realloc(String, Capacity);
+
+      if (NewString == NULL) {
+        Free(String);
+        return NULL;
+      }
+
+      String = NewString;
+    }
+
+    char Character = Read8(Address + Size);
+    String[Size++] = Character;
+
+    if (Character == '\0') {
+      return String;
+    }
+  }
+
+  Free(String);
+  return NULL;
+}
+
+void *MemoryPointer_(ContextType *Context, uint32_t Address) {
+  if (!MemoryRangeValid(Address, 1)) {
+    return NULL;
+  }
+
+  return &Memory[Address];
+}
+
+uint32_t SvcResult(long Result) {
+  if (Result == -1) {
+    return (uint32_t)-errno;
+  }
+
+  return (uint32_t)Result;
 }
 
 // 0x1
@@ -100,123 +172,194 @@ uint32_t SvcExit(ContextType *Context) {
 uint32_t SvcFork(ContextType *Context) {
   // TODO: Need process manager
 
-  return 0;
+  return -ENOSYS;
 }
 
 // 0x3
 uint32_t SvcRead(ContextType *Context) {
-  char *Buffer = Malloc(r3);
-  read(r0, Buffer, r3);
-  WriteBytes(r2, r3, Buffer);
+  uint8_t *Buffer = Malloc(r2);
 
-  return 0;
+  if (Buffer == NULL && r2 != 0) {
+    return -ENOMEM;
+  }
+
+  ssize_t Result = read(r0, Buffer, r2);
+
+  if (Result == -1) {
+    uint32_t Status = SvcResult(Result);
+    Free(Buffer);
+    return Status;
+  }
+
+  if (!MemoryRangeValid(r1, Result)) {
+    Free(Buffer);
+    return -EFAULT;
+  }
+
+  WriteBytes(r1, Result, Buffer);
+  Free(Buffer);
+
+  return Result;
 }
 
 // 0x4
 uint32_t SvcWrite(ContextType *Context) {
   uint8_t *Buffer = ReadBytes(r1, r2);
-  fwrite(Buffer, 1, r2, stdout);
-  free(Buffer);
 
-  return 0;
+  if (Buffer == NULL && r2 != 0) {
+    return -EFAULT;
+  }
+
+  ssize_t Result = write(r0, Buffer, r2);
+
+  Free(Buffer);
+
+  return SvcResult(Result);
 }
 
 // 0x5
 uint32_t SvcOpen(ContextType *Context) {
   // TODO: Flags may be different from host
-  uint8_t *Buffer = ReadString(r0);
+  char *Buffer = ReadString(r0);
+
+  if (Buffer == NULL) {
+    return -EFAULT;
+  }
+
   int Fd = open(Buffer, r1, r2);
 
-  return Fd;
+  Free(Buffer);
+
+  return SvcResult(Fd);
 }
 
 // 0x6
-uint32_t SvcClose(ContextType *Context) {
-  close(r0);
-
-  return 0;
-}
+uint32_t SvcClose(ContextType *Context) { return SvcResult(close(r0)); }
 
 // 0x8
 uint32_t SvcCreate(ContextType *Context) {
-  r1 |= O_WRONLY | O_CREAT | O_TRUNC;
-  int Fd = SvcOpen(Context);
+  char *FileName = ReadString(r0);
 
-  return Fd;
+  if (FileName == NULL) {
+    return -EFAULT;
+  }
+
+  int Fd = creat(FileName, r1);
+
+  Free(FileName);
+
+  return SvcResult(Fd);
 }
 
 // 0x9
 uint32_t SvcLink(ContextType *Context) {
-  uint8_t *OldName = ReadString(r0);
-  uint8_t *NewName = ReadString(r1);
+  char *OldName = ReadString(r0);
+  char *NewName = ReadString(r1);
 
-  link(OldName, NewName);
+  if (OldName == NULL || NewName == NULL) {
+    Free(OldName);
+    Free(NewName);
+    return -EFAULT;
+  }
 
-  return 0;
+  int Result = link(OldName, NewName);
+
+  Free(OldName);
+  Free(NewName);
+
+  return SvcResult(Result);
 }
 
-// 0x10
+// 0xa
 uint32_t SvcUnlink(ContextType *Context) {
-  uint8_t *PathName = ReadString(r0);
+  char *PathName = ReadString(r0);
 
-  unlink(PathName);
+  if (PathName == NULL) {
+    return -EFAULT;
+  }
 
-  return 0;
+  int Result = unlink(PathName);
+
+  Free(PathName);
+
+  return SvcResult(Result);
 }
 
 // 0xb
 uint32_t SvcExecve(ContextType *Context) {
   // TODO: Need process manager
 
-  return 0;
+  return -ENOSYS;
 }
 
 // 0xc
 uint32_t SvcChdir(ContextType *Context) {
-  const char *FileName = ReadString(r0);
-  chdir(FileName);
+  char *FileName = ReadString(r0);
 
-  return 0;
+  if (FileName == NULL) {
+    return -EFAULT;
+  }
+
+  int Result = chdir(FileName);
+
+  Free(FileName);
+
+  return SvcResult(Result);
 }
 
 // 0xe
 uint32_t SvcMknod(ContextType *Context) {
   // TODO: Mode and dev may be different from host
-  const char *FileName = ReadString(r0);
-  mknod(FileName, r1, r2);
+  char *FileName = ReadString(r0);
 
-  return 0;
+  if (FileName == NULL) {
+    return -EFAULT;
+  }
+
+  int Result = mknod(FileName, r1, r2);
+
+  Free(FileName);
+
+  return SvcResult(Result);
 }
 
 // 0xf
 uint32_t SvcChmod(ContextType *Context) {
-  const char *FileName = ReadString(r0);
-  chmod(FileName, r1);
+  char *FileName = ReadString(r0);
 
-  return 0;
+  if (FileName == NULL) {
+    return -EFAULT;
+  }
+
+  int Result = chmod(FileName, r1);
+
+  Free(FileName);
+
+  return SvcResult(Result);
 }
 
 // 0x10
 uint32_t SvcLchown(ContextType *Context) {
   char *FileName = ReadString(r0);
-  lchown(FileName, r1, r2);
 
-  return 0;
+  if (FileName == NULL) {
+    return -EFAULT;
+  }
+
+  int Result = lchown(FileName, r1, r2);
+
+  Free(FileName);
+
+  return SvcResult(Result);
 }
 
 // 0x13
 uint32_t SvcLseek(ContextType *Context) {
-  lseek(r0, r1, r2);
-
-  return 0;
+  return SvcResult(lseek(r0, (int32_t)r1, r2));
 }
 
 // 0x14
-uint32_t SvcGetpid(ContextType *Context) {
-  int Pid = getpid();
-
-  return Pid;
-}
+uint32_t SvcGetpid(ContextType *Context) { return getpid(); }
 
 // 0x15
 uint32_t SvcMount(ContextType *Context) {
@@ -224,52 +367,83 @@ uint32_t SvcMount(ContextType *Context) {
   char *Directory = ReadString(r1);
   char *Type = ReadString(r2);
 
-  mount(Device, Directory, Type, r3, NULL);
+  if (Device == NULL || Directory == NULL || Type == NULL) {
+    Free(Device);
+    Free(Directory);
+    Free(Type);
+    return -EFAULT;
+  }
 
-  return 0;
+  void *Data = NULL;
+
+  if (r4 != 0) {
+    Data = MemoryPointer(r4);
+
+    if (Data == NULL) {
+      Free(Device);
+      Free(Directory);
+      Free(Type);
+      return -EFAULT;
+    }
+  }
+
+  int Result = mount(Device, Directory, Type, r3, Data);
+
+  Free(Device);
+  Free(Directory);
+  Free(Type);
+
+  return SvcResult(Result);
 }
 
 // 0x17
-uint32_t SvcSetuid(ContextType *Context) {
-  setuid(r0);
-
-  return 0;
-}
+uint32_t SvcSetuid(ContextType *Context) { return SvcResult(setuid(r0)); }
 
 // 0x18
-uint32_t SvcGetuid(ContextType *Context) {
-  int Uid = getuid();
-
-  return Uid;
-}
+uint32_t SvcGetuid(ContextType *Context) { return getuid(); }
 
 // 0x1a
 uint32_t SvcPtrace(ContextType *Context) {
-  ptrace(r0, r1, r2, r3);
+  errno = 0;
 
-  return 0;
+  long Result = ptrace(r0, r1, r2, r3);
+
+  if (Result == -1 && errno != 0) {
+    return (uint32_t)-errno;
+  }
+
+  return Result;
 }
 
 // 0x1d
-uint32_t SvcPause(ContextType *Context) {
-  pause();
-
-  return 0;
-}
+uint32_t SvcPause(ContextType *Context) { return SvcResult(pause()); }
 
 // 0x21
 uint32_t SvcAccess(ContextType *Context) {
   char *FileName = ReadString(r0);
-  access(FileName, r1);
 
-  return 0;
+  if (FileName == NULL) {
+    return -EFAULT;
+  }
+
+  int Result = access(FileName, r1);
+
+  Free(FileName);
+
+  return SvcResult(Result);
 }
 
 // 0x22
 uint32_t SvcNice(ContextType *Context) {
-  nice(r0);
+  errno = 0;
 
-  return 0;
+  int Result = nice(r0);
+
+  if (Result == -1 && errno != 0) {
+    return (uint32_t)-errno;
+  }
+
+  return Result;
 }
 
 // 0x24
@@ -280,45 +454,74 @@ uint32_t SvcSync(ContextType *Context) {
 }
 
 // 0x25
-uint32_t SvcKill(ContextType *Context) {
-  kill(r0, r1);
-
-  return 0;
-}
+uint32_t SvcKill(ContextType *Context) { return SvcResult(kill(r0, r1)); }
 
 // 0x26
 uint32_t SvcRename(ContextType *Context) {
   char *OldName = ReadString(r0);
   char *NewName = ReadString(r1);
 
-  rename(OldName, NewName);
+  if (OldName == NULL || NewName == NULL) {
+    Free(OldName);
+    Free(NewName);
+    return -EFAULT;
+  }
 
-  return 0;
+  int Result = rename(OldName, NewName);
+
+  Free(OldName);
+  Free(NewName);
+
+  return SvcResult(Result);
 }
 
 // 0x27
 uint32_t SvcMkdir(ContextType *Context) {
   char *PathName = ReadString(r0);
-  mkdir(PathName, r1);
 
-  return 0;
+  if (PathName == NULL) {
+    return -EFAULT;
+  }
+
+  int Result = mkdir(PathName, r1);
+
+  Free(PathName);
+
+  return SvcResult(Result);
 }
 
 // 0x28
 uint32_t SvcRmdir(ContextType *Context) {
   char *PathName = ReadString(r0);
-  rmdir(PathName);
 
-  return 0;
+  if (PathName == NULL) {
+    return -EFAULT;
+  }
+
+  int Result = rmdir(PathName);
+
+  Free(PathName);
+
+  return SvcResult(Result);
 }
 
 // 0x29
-uint32_t SvcDup(ContextType *Context) { return dup(r0); }
+uint32_t SvcDup(ContextType *Context) { return SvcResult(dup(r0)); }
 
 // 0x2a
 uint32_t SvcPipe(ContextType *Context) {
   int Fds[2];
-  pipe(Fds);
+
+  if (!MemoryRangeValid(r0, sizeof(Fds))) {
+    return -EFAULT;
+  }
+
+  int Result = pipe(Fds);
+
+  if (Result == -1) {
+    return SvcResult(Result);
+  }
+
   WriteBytes(r0, sizeof(Fds), (uint8_t *)Fds);
 
   return 0;
@@ -328,6 +531,15 @@ uint32_t SvcPipe(ContextType *Context) {
 uint32_t SvcTimes(ContextType *Context) {
   struct tms Times;
   clock_t Result = times(&Times);
+
+  if (Result == (clock_t)-1) {
+    return SvcResult(Result);
+  }
+
+  if (!MemoryRangeValid(r0, sizeof(Times))) {
+    return -EFAULT;
+  }
+
   WriteBytes(r0, sizeof(Times), (uint8_t *)&Times);
 
   return Result;
@@ -337,52 +549,148 @@ uint32_t SvcTimes(ContextType *Context) {
 uint32_t SvcBrk(ContextType *Context) {
   // TODO: Need heap
 
-  return 0;
+  return -ENOSYS;
 }
+
+// 0x2e
+uint32_t SvcSetGid(ContextType *Context) { return SvcResult(setgid(r0)); }
+
+// 0x2f
+uint32_t SvcGetGid(ContextType *Context) { return getgid(); }
+
+// 0x31
+uint32_t SvcGeteUid(ContextType *Context) { return geteuid(); }
+
+// 0x32
+uint32_t SvcGeteGid(ContextType *Context) { return getegid(); }
+
+// 0x33
+uint32_t SvcAcct(ContextType *Context) {
+  char *Name = NULL;
+
+  if (r0 != 0) {
+    Name = ReadString(r0);
+
+    if (Name == NULL) {
+      return -EFAULT;
+    }
+  }
+
+  int Result = acct(Name);
+
+  Free(Name);
+
+  return SvcResult(Result);
+}
+
+// 0x34
+uint32_t SvcUmount2(ContextType *Context) {
+  char *Name = ReadString(r0);
+
+  if (Name == NULL) {
+    return -EFAULT;
+  }
+
+  int Result = umount2(Name, r1);
+
+  Free(Name);
+
+  return SvcResult(Result);
+}
+
+// 0x36
+uint32_t SvcIoctl(ContextType *Context) {
+  void *Argument = (void *)(uintptr_t)r2;
+
+  switch (r1) {
+  case FIONREAD:
+  case TIOCGWINSZ:
+  case TIOCSWINSZ:
+  case TCGETS:
+  case TCSETS:
+  case TCSETSW:
+  case TCSETSF:
+    Argument = MemoryPointer(r2);
+
+    if (Argument == NULL) {
+      return -EFAULT;
+    }
+
+    break;
+  }
+
+  return SvcResult(ioctl(r0, r1, Argument));
+}
+
+// 0x37
+uint32_t SvcFcntl(ContextType *Context) {
+  long Argument = r2;
+
+  switch (r1) {
+  case F_GETLK:
+  case F_SETLK:
+  case F_SETLKW:
+    Argument = (long)MemoryPointer(r2);
+
+    if (Argument == 0) {
+      return -EFAULT;
+    }
+
+    break;
+  }
+
+  return SvcResult(fcntl(r0, r1, Argument));
+}
+
+// 0x39
+uint32_t SvcSetpGid(ContextType *Context) { return SvcResult(setpgid(r0, r1)); }
+
+// 0x3c
+uint32_t SvcUmask(ContextType *Context) { return umask(r0); }
 
 void Svc(ContextType *Context, uint32_t Immediate) {
   uint32_t Status;
 
   switch (svcnumber) {
   case 0x1:
-    Status = SvcExit(Context);
+    SvcExit(Context);
     return;
   case 0x2:
     Status = SvcFork(Context);
-    return;
+    break;
   case 0x3:
     Status = SvcRead(Context);
-    return;
+    break;
   case 0x4:
     Status = SvcWrite(Context);
-    return;
+    break;
   case 0x5:
     Status = SvcOpen(Context);
-    return;
+    break;
   case 0x6:
     Status = SvcClose(Context);
-    return;
+    break;
   case 0x8:
     Status = SvcCreate(Context);
-    return;
+    break;
   case 0x9:
     Status = SvcLink(Context);
-    return;
+    break;
   case 0xa:
     Status = SvcUnlink(Context);
-    return;
+    break;
   case 0xb:
     Status = SvcExecve(Context);
-    return;
+    break;
   case 0xc:
     Status = SvcChdir(Context);
-    return;
+    break;
   case 0xe:
     Status = SvcMknod(Context);
-    return;
+    break;
   case 0xf:
     Status = SvcChmod(Context);
-    return;
+    break;
   case 0x10:
     Status = SvcLchown(Context);
     break;
@@ -439,6 +747,36 @@ void Svc(ContextType *Context, uint32_t Immediate) {
     break;
   case 0x2d:
     Status = SvcBrk(Context);
+    break;
+  case 0x2e:
+    Status = SvcSetGid(Context);
+    break;
+  case 0x2f:
+    Status = SvcGetGid(Context);
+    break;
+  case 0x31:
+    Status = SvcGeteUid(Context);
+    break;
+  case 0x32:
+    Status = SvcGeteGid(Context);
+    break;
+  case 0x33:
+    Status = SvcAcct(Context);
+    break;
+  case 0x34:
+    Status = SvcUmount2(Context);
+    break;
+  case 0x36:
+    Status = SvcIoctl(Context);
+    break;
+  case 0x37:
+    Status = SvcFcntl(Context);
+    break;
+  case 0x39:
+    Status = SvcSetpGid(Context);
+    break;
+  case 0x3c:
+    Status = SvcUmask(Context);
     break;
 
   default: {

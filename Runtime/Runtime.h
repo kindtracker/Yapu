@@ -96,6 +96,7 @@ typedef struct {
 #define WriteBytes(Address, Size, Bytes)                                       \
   MemoryWriteBytes(Context, Address, Size, Bytes)
 #define ReadString(Address) MemoryReadString(Context, Address)
+#define MemoryPointer(Address) MemoryPointer_(Context, Address)
 
 #define YapuOk 1
 #define YapuError 0
