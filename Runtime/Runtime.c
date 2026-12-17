@@ -1,10 +1,18 @@
-#include "Runtime.h"
+#include <errno.h>
 #include <fcntl.h>
+#include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mount.h>
+#include <sys/ptrace.h>
+#include <sys/stat.h>
+#include <sys/times.h>
+#include <time.h>
 #include <unistd.h>
+
+#include "Runtime.h"
 
 uint8_t Memory[MemorySize];
 
@@ -156,6 +164,182 @@ uint32_t SvcUnlink(ContextType *Context) {
   return 0;
 }
 
+// 0xb
+uint32_t SvcExecve(ContextType *Context) {
+  // TODO: Need process manager
+
+  return 0;
+}
+
+// 0xc
+uint32_t SvcChdir(ContextType *Context) {
+  const char *FileName = ReadString(r0);
+  chdir(FileName);
+
+  return 0;
+}
+
+// 0xe
+uint32_t SvcMknod(ContextType *Context) {
+  // TODO: Mode and dev may be different from host
+  const char *FileName = ReadString(r0);
+  mknod(FileName, r1, r2);
+
+  return 0;
+}
+
+// 0xf
+uint32_t SvcChmod(ContextType *Context) {
+  const char *FileName = ReadString(r0);
+  chmod(FileName, r1);
+
+  return 0;
+}
+
+// 0x10
+uint32_t SvcLchown(ContextType *Context) {
+  char *FileName = ReadString(r0);
+  lchown(FileName, r1, r2);
+
+  return 0;
+}
+
+// 0x13
+uint32_t SvcLseek(ContextType *Context) {
+  lseek(r0, r1, r2);
+
+  return 0;
+}
+
+// 0x14
+uint32_t SvcGetpid(ContextType *Context) {
+  int Pid = getpid();
+
+  return Pid;
+}
+
+// 0x15
+uint32_t SvcMount(ContextType *Context) {
+  char *Device = ReadString(r0);
+  char *Directory = ReadString(r1);
+  char *Type = ReadString(r2);
+
+  mount(Device, Directory, Type, r3, NULL);
+
+  return 0;
+}
+
+// 0x17
+uint32_t SvcSetuid(ContextType *Context) {
+  setuid(r0);
+
+  return 0;
+}
+
+// 0x18
+uint32_t SvcGetuid(ContextType *Context) {
+  int Uid = getuid();
+
+  return Uid;
+}
+
+// 0x1a
+uint32_t SvcPtrace(ContextType *Context) {
+  ptrace(r0, r1, r2, r3);
+
+  return 0;
+}
+
+// 0x1d
+uint32_t SvcPause(ContextType *Context) {
+  pause();
+
+  return 0;
+}
+
+// 0x21
+uint32_t SvcAccess(ContextType *Context) {
+  char *FileName = ReadString(r0);
+  access(FileName, r1);
+
+  return 0;
+}
+
+// 0x22
+uint32_t SvcNice(ContextType *Context) {
+  nice(r0);
+
+  return 0;
+}
+
+// 0x24
+uint32_t SvcSync(ContextType *Context) {
+  sync();
+
+  return 0;
+}
+
+// 0x25
+uint32_t SvcKill(ContextType *Context) {
+  kill(r0, r1);
+
+  return 0;
+}
+
+// 0x26
+uint32_t SvcRename(ContextType *Context) {
+  char *OldName = ReadString(r0);
+  char *NewName = ReadString(r1);
+
+  rename(OldName, NewName);
+
+  return 0;
+}
+
+// 0x27
+uint32_t SvcMkdir(ContextType *Context) {
+  char *PathName = ReadString(r0);
+  mkdir(PathName, r1);
+
+  return 0;
+}
+
+// 0x28
+uint32_t SvcRmdir(ContextType *Context) {
+  char *PathName = ReadString(r0);
+  rmdir(PathName);
+
+  return 0;
+}
+
+// 0x29
+uint32_t SvcDup(ContextType *Context) { return dup(r0); }
+
+// 0x2a
+uint32_t SvcPipe(ContextType *Context) {
+  int Fds[2];
+  pipe(Fds);
+  WriteBytes(r0, sizeof(Fds), (uint8_t *)Fds);
+
+  return 0;
+}
+
+// 0x2b
+uint32_t SvcTimes(ContextType *Context) {
+  struct tms Times;
+  clock_t Result = times(&Times);
+  WriteBytes(r0, sizeof(Times), (uint8_t *)&Times);
+
+  return Result;
+}
+
+// 0x2d
+uint32_t SvcBrk(ContextType *Context) {
+  // TODO: Need heap
+
+  return 0;
+}
+
 void Svc(ContextType *Context, uint32_t Immediate) {
   uint32_t Status;
 
@@ -187,6 +371,75 @@ void Svc(ContextType *Context, uint32_t Immediate) {
   case 0xa:
     Status = SvcUnlink(Context);
     return;
+  case 0xb:
+    Status = SvcExecve(Context);
+    return;
+  case 0xc:
+    Status = SvcChdir(Context);
+    return;
+  case 0xe:
+    Status = SvcMknod(Context);
+    return;
+  case 0xf:
+    Status = SvcChmod(Context);
+    return;
+  case 0x10:
+    Status = SvcLchown(Context);
+    break;
+  case 0x13:
+    Status = SvcLseek(Context);
+    break;
+  case 0x14:
+    Status = SvcGetpid(Context);
+    break;
+  case 0x15:
+    Status = SvcMount(Context);
+    break;
+  case 0x17:
+    Status = SvcSetuid(Context);
+    break;
+  case 0x18:
+    Status = SvcGetuid(Context);
+    break;
+  case 0x1a:
+    Status = SvcPtrace(Context);
+    break;
+  case 0x1d:
+    Status = SvcPause(Context);
+    break;
+  case 0x21:
+    Status = SvcAccess(Context);
+    break;
+  case 0x22:
+    Status = SvcNice(Context);
+    break;
+  case 0x24:
+    Status = SvcSync(Context);
+    break;
+  case 0x25:
+    Status = SvcKill(Context);
+    break;
+  case 0x26:
+    Status = SvcRename(Context);
+    break;
+  case 0x27:
+    Status = SvcMkdir(Context);
+    break;
+  case 0x28:
+    Status = SvcRmdir(Context);
+    break;
+  case 0x29:
+    Status = SvcDup(Context);
+    break;
+  case 0x2a:
+    Status = SvcPipe(Context);
+    break;
+  case 0x2b:
+    Status = SvcTimes(Context);
+    break;
+  case 0x2d:
+    Status = SvcBrk(Context);
+    break;
 
   default: {
     LogFatal("Unsupported Svc number: 0x%x", svcnumber);
