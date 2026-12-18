@@ -1,5 +1,7 @@
 #include <errno.h>
 #include <fcntl.h>
+#include <grp.h>
+#include <mntent.h>
 #include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -8,8 +10,13 @@
 #include <sys/ioctl.h>
 #include <sys/mount.h>
 #include <sys/ptrace.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
+#include <sys/statfs.h>
+#include <sys/time.h>
 #include <sys/times.h>
+#include <sys/types.h>
+#include <sys/vfs.h>
 #include <termios.h>
 #include <time.h>
 #include <unistd.h>
@@ -79,8 +86,7 @@ void MemoryWrite32(ContextType *Context, uint32_t Address, uint32_t Value) {
   memcpy(Memory + Address, &Value, sizeof(uint32_t));
 }
 
-uint8_t *MemoryReadBytes(ContextType *Context, uint32_t Address,
-                         uint32_t Size) {
+void *MemoryReadBytes(ContextType *Context, uint32_t Address, uint32_t Size) {
   if (!MemoryRangeValid(Address, Size)) {
     return NULL;
   }
@@ -648,12 +654,230 @@ uint32_t SvcSetpGid(ContextType *Context) { return SvcResult(setpgid(r0, r1)); }
 // 0x3c
 uint32_t SvcUmask(ContextType *Context) { return umask(r0); }
 
+// 0x3d
+uint32_t SvcChangeRoot(ContextType *Context) {
+  char *FileName = ReadString(r0);
+
+  if (FileName == NULL) {
+    return -EFAULT;
+  }
+
+  int Result = chroot(FileName);
+
+  Free(FileName);
+
+  return SvcResult(Result);
+}
+
+// 0x3e
+uint32_t SvcuStat(ContextType *Context) {
+  struct statfs Buffer;
+  int Result = -1;
+
+  FILE *Mounts = fopen("/proc/self/mounts", "r");
+  struct mntent *Entry;
+
+  while (Mounts && (Entry = getmntent(Mounts))) {
+    struct stat Stat;
+
+    if (stat(Entry->mnt_dir, &Stat) == 0 && Stat.st_dev == r0) {
+      Result = statfs(Entry->mnt_dir, &Buffer);
+      break;
+    }
+  }
+
+  if (Mounts) {
+    fclose(Mounts);
+  }
+
+  if (Result != 0) {
+    return SvcResult(Result);
+  }
+
+  WriteBytes(r1, sizeof(Buffer), (uint8_t *)&Buffer);
+
+  return SvcResult(Result);
+}
+
+// 0x3f
+uint32_t SvcDuplicate2(ContextType *Context) {
+  int Result = dup2(r0, r1);
+
+  return SvcResult(Result);
+}
+
+// 0x40
+uint32_t SvcGetpPid(ContextType *Context) { return getppid(); }
+
+// 0x41
+uint32_t SvcGetpGrp(ContextType *Context) { return getpgrp(); }
+
+// 0x42
+uint32_t SvcSetSid(ContextType *Context) {
+  int Result = setsid();
+
+  return SvcResult(Result);
+}
+
+// 0x43
+uint32_t SvcSigAction(ContextType *Context) {
+  struct sigaction *Action =
+      r1 ? (struct sigaction *)ReadBytes(r1, sizeof(struct sigaction)) : NULL;
+  struct sigaction *OldAction =
+      r2 ? (struct sigaction *)Malloc(sizeof(struct sigaction)) : NULL;
+
+  int Result = sigaction(r0, Action, OldAction);
+
+  if (Result == 0 && OldAction) {
+    WriteBytes(r2, sizeof(struct sigaction), (uint8_t *)OldAction);
+  }
+
+  Free(Action);
+  Free(OldAction);
+
+  return SvcResult(Result);
+}
+
+// 0x46
+uint32_t SvcSetReUid(ContextType *Context) {
+  int Result = setreuid(r0, r11);
+
+  return SvcResult(Result);
+}
+
+// 0x47
+uint32_t SvcSetReGid(ContextType *Context) {
+  int Result = setregid(r0, r11);
+
+  return SvcResult(Result);
+}
+
+// 0x48
+uint32_t SvcSigSuspend(ContextType *Context) {
+  sigset_t *Set = (sigset_t *)ReadBytes(r0, sizeof(sigset_t));
+
+  int Result = sigsuspend(Set);
+
+  Free(Set);
+
+  return SvcResult(Result);
+}
+
+// 0x49
+uint32_t SvcSigPending(ContextType *Context) {
+  sigset_t *Set = Malloc(sizeof(sigset_t));
+
+  int Result = sigpending(Set);
+
+  if (Result == 0) {
+    WriteBytes(r0, sizeof(sigset_t), (uint8_t *)Set);
+  }
+
+  Free(Set);
+
+  return SvcResult(Result);
+}
+
+// 0x4a
+uint32_t SvcSetHostname(ContextType *Context) {
+  char *Name = (char *)ReadBytes(r0, r1);
+
+  int Result = sethostname(Name, r1);
+
+  Free(Name);
+
+  return SvcResult(Result);
+}
+
+// 0x4b
+uint32_t SvcSetrLimit(ContextType *Context) {
+  struct rlimit *rLimit = ReadBytes(r1, sizeof(struct rlimit));
+
+  int Result = setrlimit(r0, rLimit);
+
+  Free(rLimit);
+
+  return SvcResult(Result);
+}
+
+// 0x4d
+uint32_t SvcGetrUsage(ContextType *Context) {
+  struct rusage *rUsage = Malloc(sizeof(struct rusage));
+
+  int Result = getrusage(r0, rUsage);
+
+  if (Result == 0) {
+    WriteBytes(r2, sizeof(struct rusage), (uint8_t *)rUsage);
+  }
+
+  Free(rUsage);
+
+  return SvcResult(Result);
+}
+
+// 0x4e
+uint32_t SvcGetTimeOfDay(ContextType *Context) {
+  struct timeval *TimeValue = Malloc(sizeof(struct timeval));
+  struct timezone *TimeZone = Malloc(sizeof(struct timezone));
+
+  int Result = gettimeofday(TimeValue, TimeZone);
+
+  if (Result == 0) {
+    WriteBytes(r0, sizeof(struct timeval), (uint8_t *)TimeValue);
+    WriteBytes(r1, sizeof(struct timezone), (uint8_t *)TimeZone);
+  }
+
+  Free(TimeValue);
+  Free(TimeZone);
+
+  return SvcResult(Result);
+}
+
+// 0x4f
+uint32_t SvcSetTimeOfDay(ContextType *Context) {
+  struct timeval *TimeValue = ReadBytes(r0, sizeof(struct timeval));
+  struct timezone *TimeZone = ReadBytes(r1, sizeof(struct timezone));
+
+  int Result = settimeofday(TimeValue, TimeZone);
+
+  Free(TimeValue);
+  Free(TimeZone);
+
+  return SvcResult(Result);
+}
+
+// 0x50
+uint32_t SvcGetGroups(ContextType *Context) {
+  gid_t *GroupList = Malloc(r0 * sizeof(gid_t));
+
+  int Result = getgroups(r0, GroupList);
+
+  if (Result >= 0) {
+    WriteBytes(r1, Result * sizeof(gid_t), (uint8_t *)GroupList);
+  }
+
+  Free(GroupList);
+
+  return SvcResult(Result);
+}
+
+// 0x51
+uint32_t SvcSetGroups(ContextType *Context) {
+  gid_t *GroupList = ReadBytes(r1, r0 * sizeof(gid_t));
+
+  int Result = setgroups(r0, GroupList);
+
+  Free(GroupList);
+
+  return SvcResult(Result);
+}
+
 void Svc(ContextType *Context, uint32_t Immediate) {
   uint32_t Status;
 
   switch (svcnumber) {
   case 0x1:
-    SvcExit(Context);
+    Status = SvcExit(Context);
     return;
   case 0x2:
     Status = SvcFork(Context);
@@ -777,6 +1001,60 @@ void Svc(ContextType *Context, uint32_t Immediate) {
     break;
   case 0x3c:
     Status = SvcUmask(Context);
+    break;
+  case 0x3d:
+    Status = SvcChangeRoot(Context);
+    break;
+  case 0x3e:
+    Status = SvcuStat(Context);
+    break;
+  case 0x3f:
+    Status = SvcDuplicate2(Context);
+    break;
+  case 0x40:
+    Status = SvcGetpPid(Context);
+    break;
+  case 0x41:
+    Status = SvcGetpGrp(Context);
+    break;
+  case 0x42:
+    Status = SvcSetSid(Context);
+    break;
+  case 0x43:
+    Status = SvcSigAction(Context);
+    break;
+  case 0x46:
+    Status = SvcSetReUid(Context);
+    break;
+  case 0x47:
+    Status = SvcSetReGid(Context);
+    break;
+  case 0x48:
+    Status = SvcSigSuspend(Context);
+    break;
+  case 0x49:
+    Status = SvcSigPending(Context);
+    break;
+  case 0x4a:
+    Status = SvcSetHostname(Context);
+    break;
+  case 0x4b:
+    Status = SvcSetrLimit(Context);
+    break;
+  case 0x4d:
+    Status = SvcGetrUsage(Context);
+    break;
+  case 0x4e:
+    Status = SvcGetTimeOfDay(Context);
+    break;
+  case 0x4f:
+    Status = SvcSetTimeOfDay(Context);
+    break;
+  case 0x50:
+    Status = SvcGetGroups(Context);
+    break;
+  case 0x51:
+    Status = SvcSetGroups(Context);
     break;
 
   default: {
