@@ -2,6 +2,6 @@ yapu
 Build
 
 *.o
-*.out.c
+*.out.lua
 *.dump
 *.elf

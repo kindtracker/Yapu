@@ -40,40 +40,40 @@ static char *GetName(cs_arm_op *Operand) {
   if (IsRegister(Operand)) {
     switch (Operand->reg) {
     case ARM_REG_R0:
-      return strdup("r0");
+      return strdup("R[0]");
     case ARM_REG_R1:
-      return strdup("r1");
+      return strdup("R[1]");
     case ARM_REG_R2:
-      return strdup("r2");
+      return strdup("R[2]");
     case ARM_REG_R3:
-      return strdup("r3");
+      return strdup("R[3]");
     case ARM_REG_R4:
-      return strdup("r4");
+      return strdup("R[4]");
     case ARM_REG_R5:
-      return strdup("r5");
+      return strdup("R[5]");
     case ARM_REG_R6:
-      return strdup("r6");
+      return strdup("R[6]");
     case ARM_REG_R7:
-      return strdup("r7");
+      return strdup("R[7]");
     case ARM_REG_R8:
-      return strdup("r8");
+      return strdup("R[8]");
     case ARM_REG_R9:
-      return strdup("r9");
+      return strdup("R[9]");
     case ARM_REG_R10:
-      return strdup("r10");
+      return strdup("R[10]");
     case ARM_REG_R11:
-      return strdup("r11");
+      return strdup("R[11]");
     case ARM_REG_R12:
-      return strdup("r12");
+      return strdup("R[12]");
     case ARM_REG_SP:
-      return strdup("r13");
+      return strdup("R[13]");
     case ARM_REG_LR:
-      return strdup("r14");
+      return strdup("R[14]");
     case ARM_REG_PC:
-      return strdup("r15");
+      return strdup("R[15]");
     default:
       LogError("Unknown register: %d", Operand->reg);
-      return strdup("r?");
+      return strdup("R[-1]");
     }
   }
 
@@ -106,33 +106,33 @@ static char *GetName(cs_arm_op *Operand) {
 static const char *GetCondition(cs_arm *Arm) {
   switch (Arm->cc) {
   case ARM_CC_EQ:
-    return "cpsr.Z";
+    return "Cpsr.Z ~= 0";
   case ARM_CC_NE:
-    return "!cpsr.Z";
+    return "Cpsr.Z == 0";
   case ARM_CC_HS:
-    return "cpsr.C";
+    return "Cpsr.C ~= 0";
   case ARM_CC_LO:
-    return "!cpsr.C";
+    return "Cpsr.C == 0";
   case ARM_CC_MI:
-    return "cpsr.N";
+    return "Cpsr.N ~= 0";
   case ARM_CC_PL:
-    return "!cpsr.N";
+    return "Cpsr.N == 0";
   case ARM_CC_VS:
-    return "cpsr.V";
+    return "Cpsr.V ~= 0";
   case ARM_CC_VC:
-    return "!cpsr.V";
+    return "Cpsr.V == 0";
   case ARM_CC_HI:
-    return "(cpsr.C && !cpsr.Z)";
+    return "(Cpsr.C ~= 0 and Cpsr.Z == 0)";
   case ARM_CC_LS:
-    return "(!cpsr.C || cpsr.Z)";
+    return "(Cpsr.C == 0 or Cpsr.Z ~= 0)";
   case ARM_CC_GE:
-    return "(cpsr.N == cpsr.V)";
+    return "(Cpsr.N == Cpsr.V)";
   case ARM_CC_LT:
-    return "(cpsr.N != cpsr.V)";
+    return "(Cpsr.N ~= Cpsr.V)";
   case ARM_CC_GT:
-    return "(!cpsr.Z && cpsr.N == cpsr.V)";
+    return "(Cpsr.Z == 0 and Cpsr.N == Cpsr.V)";
   case ARM_CC_LE:
-    return "(cpsr.Z || cpsr.N != cpsr.V)";
+    return "(Cpsr.Z ~= 0 or Cpsr.N ~= Cpsr.V)";
   case ARM_CC_AL:
   case ARM_CC_INVALID:
     return NULL;
@@ -166,53 +166,53 @@ static int DecompileDataProcessing(cs_insn *Instruction) {
   switch (Instruction->id) {
   case ARM_INS_MOV:
   case ARM_INS_MOVS:
-    AppendLine("%s = %s;", DestinationName, LeftName);
+    AppendLine("%s = %s", DestinationName, LeftName);
     break;
   case ARM_INS_ADD:
-    AppendLine("%s = %s + %s;", DestinationName, LeftName, RightName);
+    AppendLine("%s = %s + %s", DestinationName, LeftName, RightName);
     break;
   case ARM_INS_SUB:
-    AppendLine("%s = %s - %s;", DestinationName, LeftName, RightName);
+    AppendLine("%s = %s - %s", DestinationName, LeftName, RightName);
     break;
   case ARM_INS_ADC:
-    AppendLine("%s = %s + %s + cpsr.C;", DestinationName, LeftName, RightName);
+    AppendLine("%s = %s + %s + Cpsr.C", DestinationName, LeftName, RightName);
     break;
   case ARM_INS_SBC:
-    AppendLine("%s = %s - %s - (1 - cpsr.C);", DestinationName, LeftName,
+    AppendLine("%s = %s - %s - (1 - Cpsr.C)", DestinationName, LeftName,
                RightName);
     break;
   case ARM_INS_AND:
-    AppendLine("%s = %s & %s;", DestinationName, LeftName, RightName);
+    AppendLine("%s = %s & %s", DestinationName, LeftName, RightName);
     break;
   case ARM_INS_EOR:
-    AppendLine("%s = %s ^ %s;", DestinationName, LeftName, RightName);
+    AppendLine("%s = %s ~ %s", DestinationName, LeftName, RightName);
     break;
   case ARM_INS_ORR:
-    AppendLine("%s = %s | %s;", DestinationName, LeftName, RightName);
+    AppendLine("%s = %s | %s", DestinationName, LeftName, RightName);
     break;
   case ARM_INS_BIC:
-    AppendLine("%s = %s & ~%s;", DestinationName, LeftName, RightName);
+    AppendLine("%s = %s & ~%s", DestinationName, LeftName, RightName);
     break;
   case ARM_INS_MVN:
-    AppendLine("%s = ~%s;", DestinationName, LeftName);
+    AppendLine("%s = ~%s", DestinationName, LeftName);
     break;
   case ARM_INS_RSB:
-    AppendLine("%s = %s - %s;", DestinationName, RightName, LeftName);
+    AppendLine("%s = %s - %s", DestinationName, RightName, LeftName);
     break;
   case ARM_INS_RSC:
-    AppendLine("%s = %s - %s - (1 - cpsr.C);", DestinationName, RightName,
+    AppendLine("%s = %s - %s - (1 - Cpsr.C)", DestinationName, RightName,
                LeftName);
     break;
   case ARM_INS_MUL:
-    AppendLine("%s = %s * %s;", DestinationName, LeftName, RightName);
+    AppendLine("%s = %s * %s", DestinationName, LeftName, RightName);
     break;
   case ARM_INS_MLA:
-    AppendLine("%s = %s * %s + %s;", DestinationName, LeftName, RightName,
+    AppendLine("%s = %s * %s + %s", DestinationName, LeftName, RightName,
                ExtraRightName);
     break;
   case ARM_INS_MLS:
-    AppendLine("%s = %s - (%s * %s);", DestinationName, ExtraRightName,
-               LeftName, RightName);
+    AppendLine("%s = %s - (%s * %s)", DestinationName, ExtraRightName, LeftName,
+               RightName);
     break;
   case ARM_INS_UMULL:
   case ARM_INS_SMULL: {
@@ -221,26 +221,24 @@ static int DecompileDataProcessing(cs_insn *Instruction) {
     const char *Rn = GetName(SourceOperand(Arm, 2));
     const char *Rm = GetName(SourceOperand(Arm, 3));
 
-    AppendLine("{");
+    AppendLine("do");
 
     if (Instruction->id == ARM_INS_UMULL) {
-      AppendLine("uint64_t Result = (uint64_t)%s * (uint64_t)%s;", Rn, Rm);
-      AppendLine("%s = (uint32_t)Result;", RdLo);
-      AppendLine("%s = (uint32_t)(Result >> 32);", RdHi);
+      AppendLine("local Result = (%s * %s)", Rn, Rm);
+      AppendLine("%s = Result & 0xFFFFFFFF", RdLo);
+      AppendLine("%s = (Result >> 32) & 0xFFFFFFFF", RdHi);
     } else {
-      AppendLine("int64_t Result = (int64_t)(int32_t)%s * "
-                 "(int64_t)(int32_t)%s;",
-                 Rn, Rm);
-      AppendLine("%s = (uint32_t)Result;", RdLo);
-      AppendLine("%s = (uint32_t)((uint64_t)Result >> 32);", RdHi);
+      AppendLine("local Result = (%s * %s)", Rn, Rm);
+      AppendLine("%s = Result & 0xFFFFFFFF", RdLo);
+      AppendLine("%s = (Result >> 32) & 0xFFFFFFFF", RdHi);
     }
 
     if (Arm->update_flags) {
-      AppendLine("cpsr.N = (Result >> 63) & 1;");
-      AppendLine("cpsr.Z = (Result == 0);");
+      AppendLine("Cpsr.N = (Result >> 63) & 1");
+      AppendLine("Cpsr.Z = (Result == 0) and 1 or 0");
     }
 
-    AppendLine("}");
+    AppendLine("end");
 
     break;
   }
@@ -251,29 +249,26 @@ static int DecompileDataProcessing(cs_insn *Instruction) {
     char *Rn = GetName(SourceOperand(Arm, 2));
     char *Rm = GetName(SourceOperand(Arm, 3));
 
-    AppendLine("{");
+    AppendLine("do");
 
     if (Instruction->id == ARM_INS_UMLAL) {
-      AppendLine("uint64_t Result = ((uint64_t)%s << 32) | %s;", RdHi, RdLo);
-      AppendLine("Result += (uint64_t)%s * (uint64_t)%s;", Rn, Rm);
-      AppendLine("%s = (uint32_t)Result;", RdLo);
-      AppendLine("%s = (uint32_t)(Result >> 32);", RdHi);
+      AppendLine("local Result = (%s << 32) | %s", RdHi, RdLo);
+      AppendLine("Result = Result + (%s * %s)", Rn, Rm);
+      AppendLine("%s = Result & 0xFFFFFFFF", RdLo);
+      AppendLine("%s = (Result >> 32) & 0xFFFFFFFF", RdHi);
     } else {
-      AppendLine("int64_t Result = (int64_t)(((uint64_t)%s << 32) | %s);", RdHi,
-                 RdLo);
-      AppendLine("Result += (int64_t)(int32_t)%s * "
-                 "(int64_t)(int32_t)%s;",
-                 Rn, Rm);
-      AppendLine("%s = (uint32_t)Result;", RdLo);
-      AppendLine("%s = (uint32_t)((uint64_t)Result >> 32);", RdHi);
+      AppendLine("local Result = (%s << 32) | %s", RdHi, RdLo);
+      AppendLine("Result = Result + (%s * %s)", Rn, Rm);
+      AppendLine("%s = Result & 0xFFFFFFFF", RdLo);
+      AppendLine("%s = (Result >> 32) & 0xFFFFFFFF", RdHi);
     }
 
     if (Arm->update_flags) {
-      AppendLine("cpsr.N = (Result >> 63) & 1;");
-      AppendLine("cpsr.Z = (Result == 0);");
+      AppendLine("Cpsr.N = (Result >> 63) & 1");
+      AppendLine("Cpsr.Z = (Result == 0) and 1 or 0");
     }
 
-    AppendLine("}");
+    AppendLine("end");
 
     free(RdLo);
     free(RdHi);
@@ -283,41 +278,41 @@ static int DecompileDataProcessing(cs_insn *Instruction) {
     break;
   }
   case ARM_INS_LSL:
-    AppendLine("%s = %s << %s;", DestinationName, LeftName, RightName);
+    AppendLine("%s = %s << %s", DestinationName, LeftName, RightName);
     break;
   case ARM_INS_LSR:
-    AppendLine("%s = %s >> %s;", DestinationName, LeftName, RightName);
+    AppendLine("%s = %s >> %s", DestinationName, LeftName, RightName);
     break;
   case ARM_INS_ASR:
-    AppendLine("%s = (int32_t)%s >> %s;", DestinationName, LeftName, RightName);
+    AppendLine("%s = %s >> %s", DestinationName, LeftName, RightName);
     break;
   case ARM_INS_ROR:
-    AppendLine("%s = (%s >> (%s & 31)) | (%s << ((32 - (%s & 31)) & 31));",
+    AppendLine("%s = (%s >> (%s & 31)) | (%s << ((32 - (%s & 31)) & 31))",
                DestinationName, LeftName, RightName, LeftName, RightName);
     break;
   case ARM_INS_RRX:
-    AppendLine("%s = (cpsr.C << 31) | (%s >> 1);", DestinationName, LeftName);
+    AppendLine("%s = (Cpsr.C << 31) | (%s >> 1)", DestinationName, LeftName);
     break;
   case ARM_INS_CMP:
-    AppendLine("{");
-    AppendLine("uint32_t Result = %s - %s;", LeftName, RightName);
-    AppendLine("UpdateArithmeticFlags(Context, %s, %s, Result, true, 1);",
+    AppendLine("do");
+    AppendLine("local Result = %s - %s", LeftName, RightName);
+    AppendLine("UpdateArithmeticFlags(Context, %s, %s, Result, true, 1)",
                LeftName, RightName);
-    AppendLine("}");
+    AppendLine("end");
     break;
 
   case ARM_INS_CMN:
-    AppendLine("{");
-    AppendLine("uint32_t Result = %s + %s;");
-    AppendLine("UpdateArithmeticFlags(Context, %s, %s, Result, false, 1);",
+    AppendLine("do");
+    AppendLine("local Result = %s + %s", LeftName, RightName);
+    AppendLine("UpdateArithmeticFlags(Context, %s, %s, Result, false, 1)",
                LeftName, RightName);
-    AppendLine("}");
+    AppendLine("end");
     break;
   case ARM_INS_TST:
-    AppendLine("UpdateFlags(Context, %s & %s);", LeftName, RightName);
+    AppendLine("UpdateFlags(Context, %s & %s)", LeftName, RightName);
     break;
   case ARM_INS_TEQ:
-    AppendLine("UpdateFlags(Context, %s ^ %s);", LeftName, RightName);
+    AppendLine("UpdateFlags(Context, %s ~ %s)", LeftName, RightName);
     break;
   }
 
@@ -340,47 +335,46 @@ static int DecompileDataProcessing(cs_insn *Instruction) {
       case ARM_INS_SBC:
       case ARM_INS_RSB:
       case ARM_INS_RSC:
-        AppendLine("{");
-        AppendLine("uint32_t CarryIn = cpsr.C;");
-        AppendLine("uint32_t Result = %s;", DestinationName);
+        AppendLine("do");
+        AppendLine("local CarryIn = Cpsr.C");
+        AppendLine("local Result = %s", DestinationName);
 
         switch (Instruction->id) {
         case ARM_INS_ADD:
-          AppendLine(
-              "UpdateArithmeticFlags(Context, %s, %s, Result, false, 1);",
-              LeftName, RightName);
+          AppendLine("UpdateArithmeticFlags(Context, %s, %s, Result, false, 1)",
+                     LeftName, RightName);
           break;
         case ARM_INS_ADC:
-          AppendLine(
-              "UpdateArithmeticFlags(Context, %s, %s, Result, false, CarryIn);",
-              LeftName, RightName);
+          AppendLine("UpdateArithmeticFlags(Context, %s, %s, Result, false, "
+                     "CarryIn)",
+                     LeftName, RightName);
           break;
         case ARM_INS_SUB:
-          AppendLine("UpdateArithmeticFlags(Context, %s, %s, Result, true, 1);",
+          AppendLine("UpdateArithmeticFlags(Context, %s, %s, Result, true, 1)",
                      LeftName, RightName);
           break;
         case ARM_INS_SBC:
           AppendLine(
-              "UpdateArithmeticFlags(Context, %s, %s, Result, true, CarryIn);",
+              "UpdateArithmeticFlags(Context, %s, %s, Result, true, CarryIn)",
               LeftName, RightName);
           break;
         case ARM_INS_RSB:
-          AppendLine("UpdateArithmeticFlags(Context, %s, %s, Result, true, 1);",
+          AppendLine("UpdateArithmeticFlags(Context, %s, %s, Result, true, 1)",
                      RightName, LeftName);
           break;
         case ARM_INS_RSC:
           AppendLine(
-              "UpdateArithmeticFlags(Context, %s, %s, Result, true, CarryIn);",
+              "UpdateArithmeticFlags(Context, %s, %s, Result, true, CarryIn)",
               RightName, LeftName);
           break;
         }
 
-        AppendLine("}");
+        AppendLine("end");
         break;
       case ARM_INS_MUL:
       case ARM_INS_MLA:
       case ARM_INS_MLS:
-        AppendLine("UpdateFlags(Context, %s);", DestinationName);
+        AppendLine("UpdateFlags(Context, %s)", DestinationName);
         break;
       case ARM_INS_MOV:
       case ARM_INS_MOVS:
@@ -394,7 +388,7 @@ static int DecompileDataProcessing(cs_insn *Instruction) {
       case ARM_INS_ASR:
       case ARM_INS_ROR:
       case ARM_INS_RRX:
-        AppendLine("UpdateFlags(Context, %s);", DestinationName);
+        AppendLine("UpdateFlags(Context, %s)", DestinationName);
         break;
       default:
         break;
@@ -421,7 +415,7 @@ static int DecompileBranching(cs_insn *Instruction) {
   switch (Instruction->id) {
   case ARM_INS_BL:
   case ARM_INS_BLX:
-    AppendLine("r14 = (r15 + 4) | (thumb ? 1u : 0u);");
+    AppendLine("r14 = (r15 + 4) | (thumb and 1 or 0)");
     __attribute__((fallthrough));
   case ARM_INS_B:
   case ARM_INS_BX:
@@ -429,10 +423,10 @@ static int DecompileBranching(cs_insn *Instruction) {
     case ARM_INS_B:
     case ARM_INS_BX:
       if (Instruction->id == ARM_INS_BX) {
-        AppendLine("thumb = (%s & 1u) != 0;", TargetName);
-        AppendLine("r15 = %s & ~1u;", TargetName);
+        AppendLine("thumb = (%s & 1) ~= 0", TargetName);
+        AppendLine("r15 = %s & ~1", TargetName);
       } else {
-        AppendLine("r15 = %s;", TargetName);
+        AppendLine("r15 = %s", TargetName);
       }
       break;
     }
@@ -449,47 +443,43 @@ static int DecompileLoadStore(cs_insn *Instruction) {
   case ARM_INS_PUSH: {
     unsigned int Count = Arm->op_count;
 
-    AppendLine("{");
-    AppendLine("uint32_t Address = r13 - (%u * 4);", Count);
+    AppendLine("do");
+    AppendLine("local Address = r13 - (%u * 4)", Count);
 
     for (unsigned int Idx = 0; Idx < Count; Idx++) {
       char *Register = GetName(SourceOperand(Arm, Idx));
-      AppendLine("MemoryWrite32(Context, Address + (%u * 4), %s);", Idx,
-                 Register);
-
+      AppendLine("Write32(Context, Address + (%u * 4), %s)", Idx, Register);
       free(Register);
     }
 
-    AppendLine("r13 = Address;");
-    AppendLine("}");
+    AppendLine("r13 = Address");
+    AppendLine("end");
     break;
   }
   case ARM_INS_POP: {
     unsigned int Count = Arm->op_count;
 
-    AppendLine("{ uint32_t Address = r13;");
+    AppendLine("do");
+    AppendLine("local Address = r13");
 
     for (unsigned int Idx = 0; Idx < Count; Idx++) {
       cs_arm_op *Register = SourceOperand(Arm, Idx);
-
       const char *RegisterName = GetName(Register);
 
       if (Register->reg == ARM_REG_PC) {
-        AppendLine(
-            "uint32_t Target = MemoryRead32(Context, Address + (%u * 4));",
-            Idx);
-        AppendLine("thumb = (Target & 1u) != 0;");
-        AppendLine("r15 = Target & ~1u;");
+        AppendLine("local Target = Read32(Context, Address + (%u * 4))", Idx);
+        AppendLine("thumb = (Target & 1) ~= 0");
+        AppendLine("r15 = Target & ~1");
       } else {
-        AppendLine("%s = MemoryRead32(Context, Address + (%u * 4));",
-                   RegisterName, Idx);
+        AppendLine("%s = Read32(Context, Address + (%u * 4))", RegisterName,
+                   Idx);
       }
 
-      free(RegisterName);
+      free((void *)RegisterName);
     }
 
-    AppendLine("r13 = Address + (%u * 4);", Count);
-    AppendLine("}");
+    AppendLine("r13 = Address + (%u * 4)", Count);
+    AppendLine("end");
     break;
   }
   case ARM_INS_LDR:
@@ -528,7 +518,7 @@ static int DecompileLoadStore(cs_insn *Instruction) {
       }
 
       if (Memory->mem.base == ARM_REG_PC && ThumbMode) {
-        snprintf(Address, sizeof(Address), "((r15 + 4) & ~3u) + 0x%x",
+        snprintf(Address, sizeof(Address), "((r15 + 4) & ~3) + 0x%x",
                  (unsigned int)Memory->mem.disp);
       } else if (Memory->mem.disp != 0 ||
                  Memory->mem.index != ARM_REG_INVALID) {
@@ -552,7 +542,7 @@ static int DecompileLoadStore(cs_insn *Instruction) {
       }
 
       if (Memory->mem.base == ARM_REG_PC && ThumbMode) {
-        snprintf(Address, sizeof(Address), "((r15 + 4) & ~3u) + 0x%x",
+        snprintf(Address, sizeof(Address), "((r15 + 4) & ~3) + 0x%x",
                  (unsigned int)Memory->mem.disp);
       } else if (Memory->mem.disp != 0 ||
                  Memory->mem.index != ARM_REG_INVALID) {
@@ -566,46 +556,44 @@ static int DecompileLoadStore(cs_insn *Instruction) {
       snprintf(Writeback, sizeof(Writeback), "%s", Address);
     }
 
-    AppendLine("{");
-    AppendLine("uint32_t Address = %s;", Address);
+    AppendLine("do");
+    AppendLine("local Address = %s", Address);
 
     switch (Instruction->id) {
     case ARM_INS_LDR:
-      AppendLine("%s = MemoryRead32(Context, Address);", RegisterName);
+      AppendLine("%s = Read32(Context, Address)", RegisterName);
       break;
     case ARM_INS_LDRB:
-      AppendLine("%s = MemoryRead8(Context, Address);", RegisterName);
+      AppendLine("%s = Read8(Context, Address)", RegisterName);
       break;
     case ARM_INS_LDRH:
-      AppendLine("%s = MemoryRead16(Context, Address);", RegisterName);
+      AppendLine("%s = Read16(Context, Address)", RegisterName);
       break;
     case ARM_INS_LDRSB:
-      AppendLine("%s = (int32_t)(int8_t)MemoryRead8(Context, Address);",
-                 RegisterName);
+      AppendLine("%s = SignExtend(Read8(Context, Address), 8)", RegisterName);
       break;
     case ARM_INS_LDRSH:
-      AppendLine("%s = (int32_t)(int16_t)MemoryRead16(Context, Address);",
-                 RegisterName);
+      AppendLine("%s = SignExtend(Read16(Context, Address), 16)", RegisterName);
       break;
     case ARM_INS_STR:
-      AppendLine("MemoryWrite32(Context, Address, %s);", RegisterName);
+      AppendLine("Write32(Context, Address, %s)", RegisterName);
       break;
     case ARM_INS_STRB:
-      AppendLine("MemoryWrite8(Context, Address, %s);", RegisterName);
+      AppendLine("Write8(Context, Address, %s)", RegisterName);
       break;
     case ARM_INS_STRH:
-      AppendLine("MemoryWrite16(Context, Address, %s);", RegisterName);
+      AppendLine("Write16(Context, Address, %s)", RegisterName);
       break;
     }
 
     if (Arm->writeback) {
-      AppendLine("%s = %s;", BaseName, Writeback);
+      AppendLine("%s = %s", BaseName, Writeback);
     }
 
     free(RegisterName);
     free(BaseName);
 
-    AppendLine("}");
+    AppendLine("end");
 
     break;
   }
@@ -623,7 +611,7 @@ static int DecompileSystem(cs_insn *Instruction) {
 
   switch (Instruction->id) {
   case ARM_INS_SVC:
-    AppendLine("Svc(Context, %s);", ImmediateName);
+    AppendLine("Svc(Context, %s)", ImmediateName);
     break;
   }
 
@@ -674,7 +662,7 @@ int DecompileInstruction(const uint8_t *Code, size_t CodeSize, size_t Address,
 
   cs_arm *Arm = &Instruction->detail->arm;
 
-  AppendLine("case 0x%x:", Instruction->address);
+  AppendLine("elseif R[15] == 0x%x then", Instruction->address);
 
   uint32_t Opcode = 0;
 
@@ -682,13 +670,13 @@ int DecompileInstruction(const uint8_t *Code, size_t CodeSize, size_t Address,
     Opcode |= (uint32_t)Code[Idx] << (Idx * 8);
   }
 
-  AppendLine("// 0x%08X: %s %s (0x%08X)", (uint32_t)Instruction->address,
+  AppendLine("-- 0x%08X: %s %s (0x%08X)", (uint32_t)Instruction->address,
              Instruction->mnemonic, Instruction->op_str, Opcode);
 
   const char *ConditionName = GetCondition(Arm);
 
   if (ConditionName) {
-    AppendLine("if (%s) {", ConditionName);
+    AppendLine("if %s then", ConditionName);
   }
 
   switch (Instruction->id) {
@@ -750,10 +738,8 @@ int DecompileInstruction(const uint8_t *Code, size_t CodeSize, size_t Address,
     return YapuError;
   }
 
-  AppendLine("break;");
-
   if (ConditionName) {
-    AppendLine("}");
+    AppendLine("end");
   }
 
   cs_free(Instruction, Count);
