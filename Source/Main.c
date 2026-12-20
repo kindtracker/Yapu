@@ -29,7 +29,9 @@ int main(int Argc, char *Argv[]) {
   size_t FileSize;
   const char *ExecutableFile = Fopen(FilePath, "rb", &FileSize);
 
-  TargetFile = fopen("a.out.lua", "w");
+  TargetFile = fopen("a.out.c", "w");
+
+  AppendLine("#include \"Runtime.h\"");
 
   DecompileElfFile(ExecutableFile, FileSize);
 

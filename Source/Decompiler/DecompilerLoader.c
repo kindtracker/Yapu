@@ -11,7 +11,7 @@ static void GenerateMemoryWrites(const uint8_t *Data, uint32_t Address,
       uint32_t Value;
       memcpy(&Value, Data, sizeof(Value));
 
-      AppendLine("Write32(0x%08X, 0x%08X)", Address, Value);
+      AppendLine("MemoryWrite32(&Context, 0x%08X, 0x%08X);", Address, Value);
 
       Data += 4;
       Address += 4;
@@ -20,13 +20,13 @@ static void GenerateMemoryWrites(const uint8_t *Data, uint32_t Address,
       uint16_t Value;
       memcpy(&Value, Data, sizeof(Value));
 
-      AppendLine("Write16(0x%08X, 0x%04X)", Address, Value);
+      AppendLine("MemoryWrite16(&Context, 0x%08X, 0x%04X);", Address, Value);
 
       Data += 2;
       Address += 2;
       Size -= 2;
     } else {
-      AppendLine("Write8(0x%08X, 0x%02X)", Address, *Data);
+      AppendLine("MemoryWrite8(&Context, 0x%08X, 0x%02X);", Address, *Data);
 
       Data++;
       Address++;
@@ -39,7 +39,10 @@ void GenerateMainFunction(const char *File, size_t FileSize,
                           const Elf32_Ehdr *Header, const Elf32_Phdr *Phdr) {
   (void)FileSize;
 
-  AppendLine("local function GeneratedMainFunction(Argc, Argv)");
+  AppendLine("int GeneratedMainFunction(int Argc, char *Argv[]) {");
+  AppendLine("(void)Argc;");
+  AppendLine("(void)Argv;");
+  AppendLine("ContextType Context = {0};");
 
   for (int Idx = 0; Idx < Header->e_phnum; Idx++) {
     const Elf32_Phdr *Ph = &Phdr[Idx];
@@ -72,13 +75,15 @@ void GenerateMainFunction(const char *File, size_t FileSize,
     }
   }
 
-  AppendLine("Context.Registers[15] = 0x%08X", Header->e_entry & ~1u);
-  AppendLine("Context.ThumbMode = %s",
+  AppendLine("Context.Registers[15] = 0x%08X;", Header->e_entry & ~1u);
+  AppendLine("Context.Registers[13] = MemorySize;");
+  AppendLine("Context.ThumbMode = %s;",
              (Header->e_entry & 1) ? "true" : "false");
-  AppendLine("while FetchDecodeExecuteStore(Context) == true do");
-  AppendLine("end");
+  AppendLine("while (FetchDecodeExecuteStore(&Context) == 1) {");
+  AppendLine(";");
+  AppendLine("}");
   AppendLine("return 0;");
-  AppendLine("end");
+  AppendLine("}");
 }
 
 void DecompileElfFile(const char *File, size_t FileSize) {
@@ -172,20 +177,9 @@ void DecompileElfFile(const char *File, size_t FileSize) {
     return;
   }
 
-  AppendLine("require(\"Runtime/Runtime\")");
-  AppendLine("local Read8 = Read8");
-  AppendLine("local Read16 = Read16");
-  AppendLine("local Read32 = Read32");
-  AppendLine("local Write8 = Write8");
-  AppendLine("local Write16 = Write16");
-  AppendLine("local Write32 = Write32");
-  AppendLine("local Context = Context");
-  AppendLine("local R = Context.Registers");
-  AppendLine("local Cpsr = Context.Cpsr");
-
-  AppendLine("function FetchDecodeExecuteStore(Context)");
-  AppendLine("local PreviousPc = R[15]");
-  AppendLine("if false then");
+  AppendLine("int FetchDecodeExecuteStore(ContextType *Context) {");
+  AppendLine("uint32_t PreviousPc = r15;");
+  AppendLine("switch (r15) {");
 
   uint8_t ZeroBuffer[4096] = {0};
 
@@ -196,6 +190,9 @@ void DecompileElfFile(const char *File, size_t FileSize) {
       continue;
     }
 
+    /*CpuMemoryWriteBytes(Process->Context, Ph->p_vaddr,
+                        (const uint8_t *)File + Ph->p_offset, Ph->p_filesz);*/
+
     uint64_t BssAddress = (uint64_t)Ph->p_vaddr + Ph->p_filesz;
     (void)BssAddress;
     size_t BssSize = Ph->p_memsz - Ph->p_filesz;
@@ -203,6 +200,8 @@ void DecompileElfFile(const char *File, size_t FileSize) {
     while (BssSize > 0) {
       size_t Chunk =
           BssSize < sizeof(ZeroBuffer) ? BssSize : sizeof(ZeroBuffer);
+
+      /*CpuMemoryWriteBytes(Process->Context, BssAddress, ZeroBuffer, Chunk);*/
 
       BssAddress += Chunk;
       BssSize -= Chunk;
@@ -243,21 +242,24 @@ void DecompileElfFile(const char *File, size_t FileSize) {
     }
   }
 
-  AppendLine("else");
-  AppendLine("return false, \"UnmappedProgramCounter\"");
-  AppendLine("end");
-  AppendLine("if Context.Registers[15] == PreviousPc then");
-  AppendLine("Context.Registers[15] = Context.Registers[15] + "
-             "(Context.ThumbMode and 2 or 4)");
-  AppendLine("end");
-  AppendLine("return true");
-  AppendLine("end");
+  AppendLine("default:");
+  AppendLine("if (r15 == PreviousPc) {");
+  AppendLine("Context->Registers[15] += Context->ThumbMode ? 2 : 4;");
+  AppendLine("}");
+  AppendLine("return 0;");
+  AppendLine("}");
+  AppendLine("if (r15 == PreviousPc) {");
+  AppendLine("Context->Registers[15] += Context->ThumbMode ? 2 : 4;");
+  AppendLine("}");
+  AppendLine("return 1;");
+  AppendLine("}");
 
   GenerateMainFunction(File, FileSize, Header, Phdr);
-
-  AppendLine("GeneratedMainFunction(#arg, arg)");
 
   LogInfo("Entry: 0x%08X", Header->e_entry & ~1u);
 
   DecompilerShutdown();
+
+  /*Process->HeapStart = MaxAddress;
+  Process->ProgramBreak = MaxAddress;*/
 }
