@@ -53,7 +53,39 @@ typedef struct {
 #define cpsr (Context->Cpsr)
 #define thumb (Context->ThumbMode)
 
+#define YapuOk 1
+#define YapuError 0
+
+#define Malloc(Size)                                                           \
+  ({                                                                           \
+    void *Memory = malloc(Size);                                               \
+    if (Memory == NULL) {                                                      \
+      LogError("Failed to allocate %zu bytes of memory", Size);                \
+    }                                                                          \
+    memset(Memory, 0, Size);                                                   \
+    Memory;                                                                    \
+  })
+
+#define Free(Pointer) free(Pointer)
+#define StrDup(String) strcpy(Malloc(strlen((char *)String) + 1), String)
+
+#define LogTrace(...) Log(LogTraceLevel, __FILE__, __LINE__, __VA_ARGS__)
+#define LogDebug(...) Log(LogDebugLevel, __FILE__, __LINE__, __VA_ARGS__)
+#define LogInfo(...) Log(LogInfoLevel, __FILE__, __LINE__, __VA_ARGS__)
+#define LogWarn(...) Log(LogWarnLevel, __FILE__, __LINE__, __VA_ARGS__)
+#define LogError(...) Log(LogErrorLevel, __FILE__, __LINE__, __VA_ARGS__)
+#define LogFatal(...) Log(LogFatalLevel, __FILE__, __LINE__, __VA_ARGS__)
+
 #define MemorySize (1024 * 1024)
+
+enum {
+  LogTraceLevel,
+  LogDebugLevel,
+  LogInfoLevel,
+  LogWarnLevel,
+  LogErrorLevel,
+  LogFatalLevel
+};
 
 uint8_t MemoryRead8(ContextType *Context, uint32_t Address);
 uint16_t MemoryRead16(ContextType *Context, uint32_t Address);
