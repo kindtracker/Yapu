@@ -79,9 +79,11 @@ void GenerateMainFunction(const char *File, size_t FileSize,
   AppendLine("Context.Registers[13] = MemorySize;");
   AppendLine("Context.ThumbMode = %s;",
              (Header->e_entry & 1) ? "true" : "false");
-  AppendLine("while (FetchDecodeExecuteStore(&Context) == 1) {");
-  AppendLine(";");
+  AppendLine("int Status = 0;");
+  AppendLine("while (Status >= 0) {");
+  AppendLine("Status = FetchDecodeExecuteStore(&Context);");
   AppendLine("}");
+  AppendLine("printf(\"Program exited with %%%%d status\", Status);");
   AppendLine("return 0;");
   AppendLine("}");
 }
@@ -243,15 +245,12 @@ void DecompileElfFile(const char *File, size_t FileSize) {
   }
 
   AppendLine("default:");
+  AppendLine("return -1;");
+  AppendLine("}");
   AppendLine("if (r15 == PreviousPc) {");
   AppendLine("Context->Registers[15] += Context->ThumbMode ? 2 : 4;");
   AppendLine("}");
   AppendLine("return 0;");
-  AppendLine("}");
-  AppendLine("if (r15 == PreviousPc) {");
-  AppendLine("Context->Registers[15] += Context->ThumbMode ? 2 : 4;");
-  AppendLine("}");
-  AppendLine("return 1;");
   AppendLine("}");
 
   GenerateMainFunction(File, FileSize, Header, Phdr);

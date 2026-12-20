@@ -35,8 +35,9 @@ void MemoryWrite32(ContextType *Context, uint32_t Address, uint32_t Value) {
   memcpy(Memory + Address, &Value, sizeof(uint32_t));
 }
 
-void Svc(ContextType *Context, uint32_t Immediate) {
+int Svc(ContextType *Context, uint32_t Immediate) {
   printf("Svc Number: %d\n", r7);
+  return 1;
 }
 
 void UpdateFlags(ContextType *Context, uint32_t Value) {

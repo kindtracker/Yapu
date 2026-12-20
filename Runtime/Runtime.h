@@ -53,6 +53,19 @@ typedef struct {
 #define cpsr (Context->Cpsr)
 #define thumb (Context->ThumbMode)
 
+#define Read8(Address) MemoryRead8(Context, Address)
+#define Read16(Address) MemoryRead16(Context, Address)
+#define Read32(Address) MemoryRead32(Context, Address)
+#define Write8(Address, Value) MemoryWrite8(Context, Address, Value)
+#define Write16(Address, Value) MemoryWrite16(Context, Address, Value)
+#define Write32(Address, Value) MemoryWrite32(Context, Address, Value)
+
+#define ReadBytes(Address, Size) MemoryReadBytes(Context, Address, Size)
+#define WriteBytes(Address, Size, Bytes)                                       \
+  MemoryWriteBytes(Context, Address, Size, Bytes)
+#define ReadString(Address) MemoryReadString(Context, Address)
+#define MemoryPointer(Address) MemoryPointer_(Context, Address)
+
 #define YapuOk 1
 #define YapuError 0
 
@@ -93,7 +106,8 @@ uint32_t MemoryRead32(ContextType *Context, uint32_t Address);
 void MemoryWrite8(ContextType *Context, uint32_t Address, uint8_t Value);
 void MemoryWrite16(ContextType *Context, uint32_t Address, uint16_t Value);
 void MemoryWrite32(ContextType *Context, uint32_t Address, uint32_t Value);
-void Svc(ContextType *Context, uint32_t Immediate);
+
+int Svc(ContextType *Context, uint32_t Immediate);
 void UpdateFlags(ContextType *Context, uint32_t Value);
 void UpdateArithmeticFlags(ContextType *Context, uint32_t Left, uint32_t Right,
                            uint32_t Result, bool Subtract, uint32_t CarryIn);

@@ -32,6 +32,7 @@ int main(int Argc, char *Argv[]) {
   TargetFile = fopen("a.out.c", "w");
 
   AppendLine("#include \"Runtime.h\"");
+  AppendLine("#include <stdio.h>");
 
   DecompileElfFile(ExecutableFile, FileSize);
 

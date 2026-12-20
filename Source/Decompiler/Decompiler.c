@@ -623,7 +623,7 @@ static int DecompileSystem(cs_insn *Instruction) {
 
   switch (Instruction->id) {
   case ARM_INS_SVC:
-    AppendLine("Svc(Context, %s);", ImmediateName);
+    AppendLine("return Svc(Context, %s);", ImmediateName);
     break;
   }
 
@@ -682,8 +682,12 @@ int DecompileInstruction(const uint8_t *Code, size_t CodeSize, size_t Address,
     Opcode |= (uint32_t)Code[Idx] << (Idx * 8);
   }
 
-  AppendLine("// 0x%08X: %s %s (0x%08X)", (uint32_t)Instruction->address,
-             Instruction->mnemonic, Instruction->op_str, Opcode);
+  AppendLine("// 0x%08X: %s %s (0x%0.*X)", (uint32_t)Instruction->address,
+             Instruction->mnemonic, Instruction->op_str, Instruction->size,
+             Opcode);
+
+  AppendLine("if (MemoryRead32(Context, 0x%08X) != 0x%0.*X) return -2;",
+             Instruction->address, Instruction->size, Opcode);
 
   const char *ConditionName = GetCondition(Arm);
 
