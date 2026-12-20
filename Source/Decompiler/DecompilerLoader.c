@@ -180,7 +180,7 @@ void DecompileElfFile(const char *File, size_t FileSize) {
   }
 
   AppendLine("int FetchDecodeExecuteStore(ContextType *Context) {");
-  AppendLine("uint32_t PreviousPc = r15;");
+  AppendLine("bool Jumped = false;");
   AppendLine("switch (r15) {");
 
   uint8_t ZeroBuffer[4096] = {0};
@@ -247,7 +247,7 @@ void DecompileElfFile(const char *File, size_t FileSize) {
   AppendLine("default:");
   AppendLine("return -1;");
   AppendLine("}");
-  AppendLine("if (r15 == PreviousPc) {");
+  AppendLine("if (!Jumped) {");
   AppendLine("Context->Registers[15] += Context->ThumbMode ? 2 : 4;");
   AppendLine("}");
   AppendLine("return 0;");

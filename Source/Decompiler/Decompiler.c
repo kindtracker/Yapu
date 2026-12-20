@@ -418,6 +418,8 @@ static int DecompileBranching(cs_insn *Instruction) {
 
   char *TargetName = GetName(Target);
 
+  AppendLine("Jumped = true;");
+
   switch (Instruction->id) {
   case ARM_INS_BL:
   case ARM_INS_BLX:
@@ -467,7 +469,8 @@ static int DecompileLoadStore(cs_insn *Instruction) {
   case ARM_INS_POP: {
     unsigned int Count = Arm->op_count;
 
-    AppendLine("{ uint32_t Address = r13;");
+    AppendLine("{");
+    AppendLine("uint32_t Address = r13;");
 
     for (unsigned int Idx = 0; Idx < Count; Idx++) {
       cs_arm_op *Register = SourceOperand(Arm, Idx);
@@ -475,6 +478,7 @@ static int DecompileLoadStore(cs_insn *Instruction) {
       const char *RegisterName = GetName(Register);
 
       if (Register->reg == ARM_REG_PC) {
+        AppendLine("Jumped = true;");
         AppendLine(
             "uint32_t Target = MemoryRead32(Context, Address + (%u * 4));",
             Idx);

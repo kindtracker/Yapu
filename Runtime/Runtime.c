@@ -1,16 +1,35 @@
 #include "Runtime.h"
+#include <poll.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 uint8_t Memory[MemorySize];
+struct pollfd Fds[1];
 
 uint32_t MemoryRead(ContextType *Context, uint32_t Address, int Size) {
   uint32_t Result = 0;
 
   if (Address >= 0xF0000000) {
     switch (Address) {
+    case 0xF0000000: {
+      int Status = poll(Fds, 1, 1);
+
+      if (Status < 0) {
+        perror("poll");
+        exit(1);
+      }
+
+      if (Status <= 0) {
+        return 0;
+      }
+
+      if (Fds[0].revents & POLLIN) {
+        return (uint8_t)getchar();
+      }
+    }
     default:
       fprintf(stderr,
               "Kernel attempted to read from unmapped MMIO address 0x%08X\n",
@@ -101,4 +120,9 @@ void UpdateArithmeticFlags(ContextType *Context, uint32_t Left, uint32_t Right,
   }
 }
 
-int main(int Argc, char *Argv[]) { return GeneratedMainFunction(Argc, Argv); }
+int main(int Argc, char *Argv[]) {
+  Fds[0].fd = STDIN_FILENO;
+  Fds[0].events = POLLIN;
+
+  return GeneratedMainFunction(Argc, Argv);
+}

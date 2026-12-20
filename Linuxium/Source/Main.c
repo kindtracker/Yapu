@@ -2,6 +2,8 @@
 
 #define MmioBase (0xF0000000)
 #define UartBase (MmioBase + 0x0000)
+#define UartWr (UartBase)
+#define UartStatus (UartBase + 0x4)
 #define TimerBase (MmioBase + 0x1000)
 #define SdMmcBase (MmioBase + 0x2000)
 
@@ -22,4 +24,7 @@ void Start(void) {
   MmioWrite32(UartBase, 'o');
   MmioWrite32(UartBase, 'w');
   MmioWrite32(UartBase, '\n');
+
+  while (true)
+    ;
 }
