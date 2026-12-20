@@ -100,6 +100,8 @@ enum {
   LogFatalLevel
 };
 
+enum { MemoryAccess8 = 1, MemoryAccess16 = 2, MemoryAccess32 = 4 };
+
 uint8_t MemoryRead8(ContextType *Context, uint32_t Address);
 uint16_t MemoryRead16(ContextType *Context, uint32_t Address);
 uint32_t MemoryRead32(ContextType *Context, uint32_t Address);

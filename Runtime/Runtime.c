@@ -1,38 +1,68 @@
 #include "Runtime.h"
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 uint8_t Memory[MemorySize];
 
-uint8_t MemoryRead8(ContextType *Context, uint32_t Address) {
-  uint8_t Result;
-  memcpy(&Result, Memory + Address, sizeof(uint8_t));
+uint32_t MemoryRead(ContextType *Context, uint32_t Address, int Size) {
+  uint32_t Result = 0;
+
+  if (Address >= 0xF0000000) {
+    switch (Address) {
+    default:
+      fprintf(stderr,
+              "Kernel attempted to read from unmapped MMIO address 0x%08X\n",
+              Address);
+      exit(1);
+    }
+  }
+
+  memcpy(&Result, Memory + Address, Size);
   return Result;
+}
+
+void MemoryWrite(ContextType *Context, uint32_t Address, uint32_t Value,
+                 int Size) {
+  if (Address >= 0xF0000000) {
+    switch (Address) {
+    case 0xF0000000:
+      putc((unsigned char)Value, stderr);
+      return;
+    default:
+      fprintf(stderr,
+              "Kernel attempted to write to unmapped MMIO address 0x%08X\n",
+              Address);
+      exit(1);
+    }
+  }
+
+  memcpy(Memory + Address, &Value, Size);
+}
+
+uint8_t MemoryRead8(ContextType *Context, uint32_t Address) {
+  return MemoryRead(Context, Address, 1);
 }
 
 uint16_t MemoryRead16(ContextType *Context, uint32_t Address) {
-  uint16_t Result;
-  memcpy(&Result, Memory + Address, sizeof(uint16_t));
-  return Result;
+  return MemoryRead(Context, Address, 2);
 }
 
 uint32_t MemoryRead32(ContextType *Context, uint32_t Address) {
-  uint32_t Result;
-  memcpy(&Result, Memory + Address, sizeof(uint32_t));
-  return Result;
+  return MemoryRead(Context, Address, 4);
 }
 
 void MemoryWrite8(ContextType *Context, uint32_t Address, uint8_t Value) {
-  memcpy(Memory + Address, &Value, sizeof(uint8_t));
+  MemoryWrite(Context, Address, Value, 1);
 }
 
 void MemoryWrite16(ContextType *Context, uint32_t Address, uint16_t Value) {
-  memcpy(Memory + Address, &Value, sizeof(uint16_t));
+  MemoryWrite(Context, Address, Value, 2);
 }
 
 void MemoryWrite32(ContextType *Context, uint32_t Address, uint32_t Value) {
-  memcpy(Memory + Address, &Value, sizeof(uint32_t));
+  MemoryWrite(Context, Address, Value, 4);
 }
 
 int Svc(ContextType *Context, uint32_t Immediate) {

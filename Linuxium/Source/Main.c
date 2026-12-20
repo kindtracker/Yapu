@@ -1,4 +1,4 @@
-#include <stdio.h>
+#include <stdint.h>
 
 #define MmioBase (0xF0000000)
 #define UartBase (MmioBase + 0x0000)

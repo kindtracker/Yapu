@@ -83,7 +83,7 @@ void GenerateMainFunction(const char *File, size_t FileSize,
   AppendLine("while (Status >= 0) {");
   AppendLine("Status = FetchDecodeExecuteStore(&Context);");
   AppendLine("}");
-  AppendLine("printf(\"Program exited with %%%%d status\", Status);");
+  // AppendLine("printf(\"Program exited with %%%%d status\\n\", Status);");
   AppendLine("return 0;");
   AppendLine("}");
 }
