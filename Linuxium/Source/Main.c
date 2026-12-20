@@ -25,6 +25,8 @@ void Start(void) {
   MmioWrite32(UartBase, 'w');
   MmioWrite32(UartBase, '\n');
 
-  while (true)
-    ;
+  while (true) {
+    int Character = MmioRead32(UartBase);
+    MmioWrite32(UartBase, Character);
+  }
 }

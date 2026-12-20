@@ -4,10 +4,17 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <termios.h>
 #include <unistd.h>
 
+struct pollfd Fd = {.fd = STDIN_FILENO, .events = POLLIN};
 uint8_t Memory[MemorySize];
-struct pollfd Fds[1];
+struct termios OldAttributes;
+
+void Exit(int Status) {
+  tcsetattr(STDIN_FILENO, TCSANOW, &OldAttributes);
+  exit(Status);
+}
 
 uint32_t MemoryRead(ContextType *Context, uint32_t Address, int Size) {
   uint32_t Result = 0;
@@ -15,20 +22,14 @@ uint32_t MemoryRead(ContextType *Context, uint32_t Address, int Size) {
   if (Address >= 0xF0000000) {
     switch (Address) {
     case 0xF0000000: {
-      int Status = poll(Fds, 1, 1);
+      int Status = poll(&Fd, 1, 0);
 
-      if (Status < 0) {
-        perror("poll");
-        exit(1);
+      if (Status > 0 && (Fd.revents & POLLIN)) {
+        int Character = getchar();
+        return Character;
       }
 
-      if (Status <= 0) {
-        return 0;
-      }
-
-      if (Fds[0].revents & POLLIN) {
-        return (uint8_t)getchar();
-      }
+      return 0;
     }
     default:
       fprintf(stderr,
@@ -46,9 +47,10 @@ void MemoryWrite(ContextType *Context, uint32_t Address, uint32_t Value,
                  int Size) {
   if (Address >= 0xF0000000) {
     switch (Address) {
-    case 0xF0000000:
+    case 0xF0000000: {
       putc((unsigned char)Value, stderr);
       return;
+    }
     default:
       fprintf(stderr,
               "Kernel attempted to write to unmapped MMIO address 0x%08X\n",
@@ -121,8 +123,14 @@ void UpdateArithmeticFlags(ContextType *Context, uint32_t Left, uint32_t Right,
 }
 
 int main(int Argc, char *Argv[]) {
-  Fds[0].fd = STDIN_FILENO;
-  Fds[0].events = POLLIN;
+  struct termios Attributes;
 
-  return GeneratedMainFunction(Argc, Argv);
+  tcgetattr(STDIN_FILENO, &OldAttributes);
+
+  tcgetattr(STDIN_FILENO, &Attributes);
+  Attributes.c_lflag &= ~(ECHO | ICANON);
+  tcsetattr(STDIN_FILENO, TCSANOW, &Attributes);
+
+  int Status = GeneratedMainFunction(Argc, Argv);
+  Exit(Status);
 }
