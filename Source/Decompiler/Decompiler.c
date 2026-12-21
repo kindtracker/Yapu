@@ -5,7 +5,9 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <sys/types.h>
 
+int Indent = 0;
 csh Handle;
 
 #define Operand(Arm, Index) (&(Arm)->operands[Index])
@@ -22,11 +24,44 @@ csh Handle;
 bool ThumbMode = true;
 
 int AppendLine(const char *Format, ...) {
+  bool IsSwitch = strncmp(Format, "switch", 6) == 0;
+  bool IsCase = strncmp(Format, "case ", 5) == 0;
+
+  const char *Search = Format;
+  int NewIndent = Indent;
+
+  while (*Search) {
+    if (*Search == '{') {
+      NewIndent++;
+    } else if (*Search == '}') {
+      NewIndent--;
+    }
+    Search++;
+  }
+
+  if (Indent > NewIndent) {
+    Indent = NewIndent;
+  }
+
+  int PrintIndent = Indent - (IsCase ? 1 : 0);
+
+  if (PrintIndent < 0) {
+    PrintIndent = 0;
+  }
+
+  const char *NewFormat = Malloc(strlen(Format) + 1 + (PrintIndent * 2));
+  memset((char *)NewFormat, ' ', PrintIndent * 2);
+  memcpy((char *)NewFormat + (PrintIndent * 2), Format, strlen(Format) + 1);
+
   va_list Args;
   va_start(Args, Format);
-  vfprintf(TargetFile, Format, Args);
+  vfprintf(TargetFile, NewFormat, Args);
   fprintf(TargetFile, "\n");
   va_end(Args);
+
+  free((void *)NewFormat);
+  Indent = NewIndent;
+
   return YapuOk;
 }
 
@@ -688,8 +723,10 @@ int DecompileInstruction(const uint8_t *Code, size_t CodeSize, size_t Address,
              Instruction->mnemonic, Instruction->op_str, Instruction->size,
              Opcode);
 
-  AppendLine("if (MemoryRead32(Context, 0x%08X) != 0x%0.*X) return -2;",
+  AppendLine("if (MemoryRead32(Context, 0x%08X) != 0x%0.*X) {",
              Instruction->address, Instruction->size, Opcode);
+  AppendLine("return -2;");
+  AppendLine("}");
 
   const char *ConditionName = GetCondition(Arm);
 

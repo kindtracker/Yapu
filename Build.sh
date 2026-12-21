@@ -7,4 +7,4 @@ lua Build.lua
 cd ..
 
 ./yapu -FilePath Linuxium/linuxium.elf
-gcc -IRuntime -fsanitize=address,undefined a.out.c Runtime/Runtime.c -o Linuxium.elf -g
+gcc -IRuntime a.out.c -fsanitize=address,undefined Runtime/Runtime.c -o Linuxium.elf -g -O2
