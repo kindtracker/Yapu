@@ -35,7 +35,7 @@ uint32_t MemoryRead(ContextType *Context, uint32_t Address, int Size) {
       fprintf(stderr,
               "Kernel attempted to read from unmapped MMIO address 0x%08X\n",
               Address);
-      exit(1);
+      Exit(1);
     }
   }
 
@@ -55,7 +55,7 @@ void MemoryWrite(ContextType *Context, uint32_t Address, uint32_t Value,
       fprintf(stderr,
               "Kernel attempted to write to unmapped MMIO address 0x%08X\n",
               Address);
-      exit(1);
+      Exit(1);
     }
   }
 

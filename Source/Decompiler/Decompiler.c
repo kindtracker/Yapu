@@ -427,17 +427,13 @@ static int DecompileBranching(cs_insn *Instruction) {
     __attribute__((fallthrough));
   case ARM_INS_B:
   case ARM_INS_BX:
-    switch (Instruction->id) {
-    case ARM_INS_B:
-    case ARM_INS_BX:
-      if (Instruction->id == ARM_INS_BX) {
-        AppendLine("thumb = (%s & 1u) != 0;", TargetName);
-        AppendLine("r15 = %s & ~1u;", TargetName);
-      } else {
-        AppendLine("r15 = %s;", TargetName);
-      }
-      break;
+    if (Instruction->id == ARM_INS_BX) {
+      AppendLine("thumb = (%s & 1u) != 0;", TargetName);
+      AppendLine("r15 = %s & ~1u;", TargetName);
+    } else {
+      AppendLine("r15 = %s;", TargetName);
     }
+    break;
   }
 
   free(TargetName);
@@ -531,9 +527,9 @@ static int DecompileLoadStore(cs_insn *Instruction) {
         return YapuError;
       }
 
-      if (Memory->mem.base == ARM_REG_PC && ThumbMode) {
-        snprintf(Address, sizeof(Address), "((r15 + 4) & ~3u) + 0x%x",
-                 (unsigned int)Memory->mem.disp);
+      if (Memory->mem.base == ARM_REG_PC) {
+        snprintf(Address, sizeof(Address), "(r15 + %d) + 0x%x",
+                 ThumbMode ? 4 : 8, (unsigned int)Memory->mem.disp);
       } else if (Memory->mem.disp != 0 ||
                  Memory->mem.index != ARM_REG_INVALID) {
         snprintf(Address, sizeof(Address), "%s %s %s", BaseName,
@@ -555,9 +551,9 @@ static int DecompileLoadStore(cs_insn *Instruction) {
                                                      : Memory->mem.disp));
       }
 
-      if (Memory->mem.base == ARM_REG_PC && ThumbMode) {
-        snprintf(Address, sizeof(Address), "((r15 + 4) & ~3u) + 0x%x",
-                 (unsigned int)Memory->mem.disp);
+      if (Memory->mem.base == ARM_REG_PC) {
+        snprintf(Address, sizeof(Address), "(r15 + %d) + 0x%x",
+                 ThumbMode ? 4 : 8, (unsigned int)Memory->mem.disp);
       } else if (Memory->mem.disp != 0 ||
                  Memory->mem.index != ARM_REG_INVALID) {
         snprintf(Address, sizeof(Address), "%s %s %s", BaseName,
@@ -637,8 +633,10 @@ static int DecompileSystem(cs_insn *Instruction) {
 }
 
 int DecompilerInitialize(cs_mode Mode) {
-  if (Mode == CS_MODE_THUMB) {
+  if (Mode & CS_MODE_THUMB) {
     ThumbMode = true;
+  } else {
+    ThumbMode = false;
   }
 
   if (cs_open(CS_ARCH_ARM, Mode | CS_MODE_LITTLE_ENDIAN, &Handle) !=
