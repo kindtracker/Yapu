@@ -1,9 +1,9 @@
 local Prefix = ""
 local CFlags = "-O0 -g -nostdlib -nostdinc -I. -ILibc"
-local LDFlags = "-O0 -g -nostdlib"
+local LDFlags = "-O0 -g -nostdlib -lgcc"
 
 local CCompiler = Prefix .. "ccache arm-none-eabi-gcc"
-local Linker = Prefix .. "ccache arm-none-eabi-ld"
+local Linker = Prefix .. "ccache arm-none-eabi-gcc"
 
 local Output = "linuxium.elf"
 

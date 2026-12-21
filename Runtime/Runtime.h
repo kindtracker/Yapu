@@ -2,19 +2,30 @@
 #include <stdint.h>
 
 typedef struct {
-  uint32_t N : 1;
-  uint32_t Z : 1;
-  uint32_t C : 1;
-  uint32_t V : 1;
-  uint32_t I : 1;
-  uint32_t F : 1;
+  uint32_t Mode : 5;
   uint32_t T : 1;
-  uint32_t Reserved : 25;
-} CpsrType;
+  uint32_t F : 1;
+  uint32_t I : 1;
+  uint32_t Reserved : 20;
+  uint32_t V : 1;
+  uint32_t C : 1;
+  uint32_t Z : 1;
+  uint32_t N : 1;
+} PsrType;
+
+typedef struct {
+  uint32_t Reserved : 28;
+  uint32_t V : 1;
+  uint32_t C : 1;
+  uint32_t Z : 1;
+  uint32_t N : 1;
+} ApsrType;
 
 typedef struct {
   uint32_t Registers[16];
-  CpsrType Cpsr;
+  PsrType Cpsr;
+  PsrType Spsr;
+  ApsrType Apsr;
   bool ThumbMode;
 } ContextType;
 
@@ -51,6 +62,10 @@ typedef struct {
 #define r30 (Context->Registers[30])
 #define r31 (Context->Registers[31])
 #define cpsr (Context->Cpsr)
+#define spsr (Context->Spsr)
+#define apsr (Context->Apsr)
+#define thumb (Context->ThumbMode)
+
 #define thumb (Context->ThumbMode)
 
 #define Read8(Address) MemoryRead8(Context, Address)
