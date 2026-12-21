@@ -24,7 +24,6 @@ csh Handle;
 bool ThumbMode = true;
 
 int AppendLine(const char *Format, ...) {
-  bool IsSwitch = strncmp(Format, "switch", 6) == 0;
   bool IsCase = strncmp(Format, "case ", 5) == 0;
 
   const char *Search = Format;
@@ -63,6 +62,24 @@ int AppendLine(const char *Format, ...) {
   Indent = NewIndent;
 
   return YapuOk;
+}
+
+static char *GetName(cs_arm_op *Operand);
+static char *GetBaseName(cs_arm_op *Operand) {
+  char BaseName[64];
+
+  if (Operand->mem.base == ARM_REG_PC) {
+    snprintf(BaseName, sizeof(BaseName), "(r15 + %d)", ThumbMode ? 4 : 8);
+  } else {
+    cs_arm_op Base = {.type = ARM_OP_REG, .reg = Operand->mem.base};
+    char *RegisterName = GetName(&Base);
+
+    memcpy(BaseName, RegisterName, strlen(RegisterName) + 1);
+
+    free(RegisterName);
+  }
+
+  return strdup(BaseName);
 }
 
 static char *GetName(cs_arm_op *Operand) {
@@ -118,8 +135,7 @@ static char *GetName(cs_arm_op *Operand) {
   }
 
   if (IsMemory(Operand)) {
-    cs_arm_op Base = {.type = ARM_OP_REG, .reg = Operand->mem.base};
-    char *BaseName = GetName(&Base);
+    char *BaseName = GetBaseName(Operand);
 
     if (Operand->mem.disp > 0) {
       snprintf(Name, sizeof(Name), "%s + 0x%x", BaseName,
@@ -132,6 +148,7 @@ static char *GetName(cs_arm_op *Operand) {
     }
 
     free(BaseName);
+
     return strdup(Name);
   }
 
@@ -386,27 +403,27 @@ static int DecompileDataProcessing(cs_insn *Instruction) {
               LeftName, RightName);
           break;
         case ARM_INS_ADC:
-          AppendLine(
-              "UpdateArithmeticFlags(Context, %s, %s, Result, false, CarryIn);",
-              LeftName, RightName);
+          AppendLine("UpdateArithmeticFlags(Context, %s, %s, Result, false, "
+                     "CarryIn);",
+                     LeftName, RightName);
           break;
         case ARM_INS_SUB:
           AppendLine("UpdateArithmeticFlags(Context, %s, %s, Result, true, 1);",
                      LeftName, RightName);
           break;
         case ARM_INS_SBC:
-          AppendLine(
-              "UpdateArithmeticFlags(Context, %s, %s, Result, true, CarryIn);",
-              LeftName, RightName);
+          AppendLine("UpdateArithmeticFlags(Context, %s, %s, Result, true, "
+                     "CarryIn);",
+                     LeftName, RightName);
           break;
         case ARM_INS_RSB:
           AppendLine("UpdateArithmeticFlags(Context, %s, %s, Result, true, 1);",
                      RightName, LeftName);
           break;
         case ARM_INS_RSC:
-          AppendLine(
-              "UpdateArithmeticFlags(Context, %s, %s, Result, true, CarryIn);",
-              RightName, LeftName);
+          AppendLine("UpdateArithmeticFlags(Context, %s, %s, Result, true, "
+                     "CarryIn);",
+                     RightName, LeftName);
           break;
         }
 
@@ -475,29 +492,10 @@ static int DecompileBranching(cs_insn *Instruction) {
   return YapuOk;
 }
 
-static int DecompileLoadStore(cs_insn *Instruction) {
+static int DecompileLoad(cs_insn *Instruction) {
   cs_arm *Arm = &Instruction->detail->arm;
 
-  switch (Instruction->id) {
-  case ARM_INS_PUSH: {
-    unsigned int Count = Arm->op_count;
-
-    AppendLine("{");
-    AppendLine("uint32_t Address = r13 - (%u * 4);", Count);
-
-    for (unsigned int Idx = 0; Idx < Count; Idx++) {
-      char *Register = GetName(SourceOperand(Arm, Idx));
-      AppendLine("MemoryWrite32(Context, Address + (%u * 4), %s);", Idx,
-                 Register);
-
-      free(Register);
-    }
-
-    AppendLine("r13 = Address;");
-    AppendLine("}");
-    break;
-  }
-  case ARM_INS_POP: {
+  if (Instruction->id == ARM_INS_POP) {
     unsigned int Count = Arm->op_count;
 
     AppendLine("{");
@@ -505,8 +503,7 @@ static int DecompileLoadStore(cs_insn *Instruction) {
 
     for (unsigned int Idx = 0; Idx < Count; Idx++) {
       cs_arm_op *Register = SourceOperand(Arm, Idx);
-
-      const char *RegisterName = GetName(Register);
+      char *RegisterName = GetName(Register);
 
       if (Register->reg == ARM_REG_PC) {
         AppendLine("Jumped = true;");
@@ -525,84 +522,18 @@ static int DecompileLoadStore(cs_insn *Instruction) {
 
     AppendLine("r13 = Address + (%u * 4);", Count);
     AppendLine("}");
-    break;
-  }
-  case ARM_INS_LDR:
-  case ARM_INS_LDRB:
-  case ARM_INS_LDRH:
-  case ARM_INS_LDRSB:
-  case ARM_INS_LDRSH:
-  case ARM_INS_STR:
-  case ARM_INS_STRB:
-  case ARM_INS_STRH: {
+  } else {
     cs_arm_op *Register = SourceOperand(Arm, 0);
-    cs_arm_op *Memory = SourceOperand(Arm, 1);
+    cs_arm_op *Register2 = Arm->op_count > 2 ? SourceOperand(Arm, 1) : NULL;
+    cs_arm_op *Memory =
+        Register2 ? SourceOperand(Arm, 2) : SourceOperand(Arm, 1);
 
     char *RegisterName = GetName(Register);
-    char *BaseName =
-        GetName(&(cs_arm_op){.type = ARM_OP_REG, .reg = Memory->mem.base});
-
-    char Offset[64];
-    char Address[128];
-    char Writeback[128];
-
-    if (Arm->post_index) {
-      cs_arm_op *PostIndex = SourceOperand(Arm, 2);
-
-      if (IsImmediate(PostIndex)) {
-        snprintf(Offset, sizeof(Offset), "0x%x",
-                 (unsigned int)(PostIndex->imm < 0 ? -PostIndex->imm
-                                                   : PostIndex->imm));
-      } else if (IsRegister(PostIndex)) {
-        char *PostIndexName = GetName(PostIndex);
-        snprintf(Offset, sizeof(Offset), "%s", PostIndexName);
-        free(PostIndexName);
-      } else {
-        LogError("Unsupported post-index operand");
-        return YapuError;
-      }
-
-      if (Memory->mem.base == ARM_REG_PC) {
-        snprintf(Address, sizeof(Address), "(r15 + %d) + 0x%x",
-                 ThumbMode ? 4 : 8, (unsigned int)Memory->mem.disp);
-      } else if (Memory->mem.disp != 0 ||
-                 Memory->mem.index != ARM_REG_INVALID) {
-        snprintf(Address, sizeof(Address), "%s %s %s", BaseName,
-                 Memory->subtracted || Memory->mem.disp < 0 ? "-" : "+",
-                 Offset);
-      } else {
-        snprintf(Address, sizeof(Address), "%s", BaseName);
-      }
-
-      snprintf(Writeback, sizeof(Writeback), "%s %s %s", BaseName,
-               PostIndex->subtracted ? "-" : "+", Offset);
-    } else {
-      if (Memory->mem.index != ARM_REG_INVALID) {
-        snprintf(Offset, sizeof(Offset), "%s",
-                 cs_reg_name(Handle, Memory->mem.index));
-      } else {
-        snprintf(Offset, sizeof(Offset), "0x%x",
-                 (unsigned int)(Memory->mem.disp < 0 ? -Memory->mem.disp
-                                                     : Memory->mem.disp));
-      }
-
-      if (Memory->mem.base == ARM_REG_PC) {
-        snprintf(Address, sizeof(Address), "(r15 + %d) + 0x%x",
-                 ThumbMode ? 4 : 8, (unsigned int)Memory->mem.disp);
-      } else if (Memory->mem.disp != 0 ||
-                 Memory->mem.index != ARM_REG_INVALID) {
-        snprintf(Address, sizeof(Address), "%s %s %s", BaseName,
-                 Memory->subtracted || Memory->mem.disp < 0 ? "-" : "+",
-                 Offset);
-      } else {
-        snprintf(Address, sizeof(Address), "%s", BaseName);
-      }
-
-      snprintf(Writeback, sizeof(Writeback), "%s", Address);
-    }
+    char *Register2Name = Register2 ? GetName(Register) : NULL;
+    char *MemoryName = GetName(Memory);
 
     AppendLine("{");
-    AppendLine("uint32_t Address = %s;", Address);
+    AppendLine("uint32_t Address = %s;", MemoryName);
 
     switch (Instruction->id) {
     case ARM_INS_LDR:
@@ -614,6 +545,10 @@ static int DecompileLoadStore(cs_insn *Instruction) {
     case ARM_INS_LDRH:
       AppendLine("%s = MemoryRead16(Context, Address);", RegisterName);
       break;
+    case ARM_INS_LDRD:
+      AppendLine("%s = MemoryRead32(Context, Address);", RegisterName);
+      AppendLine("%s = MemoryRead32(Context, Address + 4);", Register2Name);
+      break;
     case ARM_INS_LDRSB:
       AppendLine("%s = (int32_t)(int8_t)MemoryRead8(Context, Address);",
                  RegisterName);
@@ -622,6 +557,58 @@ static int DecompileLoadStore(cs_insn *Instruction) {
       AppendLine("%s = (int32_t)(int16_t)MemoryRead16(Context, Address);",
                  RegisterName);
       break;
+    }
+
+    if (Arm->writeback) {
+      char *BaseName = GetBaseName(Memory);
+      AppendLine("%s = Address;", BaseName);
+
+      free(BaseName);
+    }
+
+    AppendLine("}");
+
+    free(RegisterName);
+    free(MemoryName);
+  }
+
+  return YapuOk;
+}
+
+static int DecompileStore(cs_insn *Instruction) {
+  cs_arm *Arm = &Instruction->detail->arm;
+
+  if (Instruction->id == ARM_INS_PUSH) {
+    unsigned int Count = Arm->op_count;
+
+    AppendLine("{");
+    AppendLine("uint32_t Address = r13 - (%u * 4);", Count);
+
+    for (unsigned int Idx = 0; Idx < Count; Idx++) {
+      char *Register = GetName(SourceOperand(Arm, Idx));
+
+      AppendLine("MemoryWrite32(Context, Address + (%u * 4), %s);", Idx,
+                 Register);
+
+      free(Register);
+    }
+
+    AppendLine("r13 = Address;");
+    AppendLine("}");
+  } else {
+    cs_arm_op *Register = SourceOperand(Arm, 0);
+    cs_arm_op *Register2 = Arm->op_count > 2 ? SourceOperand(Arm, 1) : NULL;
+    cs_arm_op *Memory =
+        Register2 ? SourceOperand(Arm, 2) : SourceOperand(Arm, 1);
+
+    char *RegisterName = GetName(Register);
+    char *Register2Name = Register2 ? GetName(Register2) : NULL;
+    char *MemoryName = GetName(Memory);
+
+    AppendLine("{");
+    AppendLine("uint32_t Address = %s;", MemoryName);
+
+    switch (Instruction->id) {
     case ARM_INS_STR:
       AppendLine("MemoryWrite32(Context, Address, %s);", RegisterName);
       break;
@@ -631,19 +618,23 @@ static int DecompileLoadStore(cs_insn *Instruction) {
     case ARM_INS_STRH:
       AppendLine("MemoryWrite16(Context, Address, %s);", RegisterName);
       break;
+    case ARM_INS_STRD:
+      AppendLine("MemoryWrite32(Context, Address, %s);", RegisterName);
+      AppendLine("MemoryWrite32(Context, Address + 4, %s);", Register2Name);
+      break;
     }
 
     if (Arm->writeback) {
-      AppendLine("%s = %s;", BaseName, Writeback);
-    }
+      char *BaseName = GetBaseName(Memory);
+      AppendLine("%s = Address;", BaseName);
 
-    free(RegisterName);
-    free(BaseName);
+      free(BaseName);
+    }
 
     AppendLine("}");
 
-    break;
-  }
+    free(RegisterName);
+    free(MemoryName);
   }
 
   return YapuOk;
@@ -772,17 +763,21 @@ int DecompileInstruction(const uint8_t *Code, size_t CodeSize, size_t Address,
   case ARM_INS_TEQ:
     Status = DecompileDataProcessing(Instruction);
     break;
-  case ARM_INS_PUSH:
-  case ARM_INS_POP:
   case ARM_INS_LDR:
   case ARM_INS_LDRB:
   case ARM_INS_LDRH:
+  case ARM_INS_LDRD:
   case ARM_INS_LDRSB:
   case ARM_INS_LDRSH:
+  case ARM_INS_POP:
+    Status = DecompileLoad(Instruction);
+    break;
   case ARM_INS_STR:
   case ARM_INS_STRB:
   case ARM_INS_STRH:
-    Status = DecompileLoadStore(Instruction);
+  case ARM_INS_STRD:
+  case ARM_INS_PUSH:
+    Status = DecompileStore(Instruction);
     break;
   case ARM_INS_SVC:
     Status = DecompileSystem(Instruction);
