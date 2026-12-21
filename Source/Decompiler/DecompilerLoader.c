@@ -122,6 +122,10 @@ void DecompileElfFile(const char *File, size_t FileSize) {
   }
 
   const Elf32_Phdr *Phdr = (const Elf32_Phdr *)(File + Header->e_phoff);
+  const Elf32_Shdr *Shdr = (const Elf32_Shdr *)(File + Header->e_shoff);
+
+  const Elf32_Shdr *ShStrTab = &Shdr[Header->e_shstrndx];
+  const char *ShStrTabData = File + ShStrTab->sh_offset;
 
   uint64_t MinAddress = UINT64_MAX;
   uint64_t MaxAddress = 0;
@@ -192,9 +196,6 @@ void DecompileElfFile(const char *File, size_t FileSize) {
       continue;
     }
 
-    /*CpuMemoryWriteBytes(Process->Context, Ph->p_vaddr,
-                        (const uint8_t *)File + Ph->p_offset, Ph->p_filesz);*/
-
     uint64_t BssAddress = (uint64_t)Ph->p_vaddr + Ph->p_filesz;
     (void)BssAddress;
     size_t BssSize = Ph->p_memsz - Ph->p_filesz;
@@ -202,8 +203,6 @@ void DecompileElfFile(const char *File, size_t FileSize) {
     while (BssSize > 0) {
       size_t Chunk =
           BssSize < sizeof(ZeroBuffer) ? BssSize : sizeof(ZeroBuffer);
-
-      /*CpuMemoryWriteBytes(Process->Context, BssAddress, ZeroBuffer, Chunk);*/
 
       BssAddress += Chunk;
       BssSize -= Chunk;
@@ -215,6 +214,22 @@ void DecompileElfFile(const char *File, size_t FileSize) {
 
     uint32_t CodeAddress = Ph->p_vaddr;
     size_t CodeSize = Ph->p_filesz;
+
+    for (int Jdx = 0; Jdx < Header->e_shnum; Jdx++) {
+      const Elf32_Shdr *Sh = &Shdr[Jdx];
+
+      if (Sh->sh_name >= ShStrTab->sh_size) {
+        continue;
+      }
+
+      const char *Name = ShStrTabData + Sh->sh_name;
+
+      if (strcmp(Name, ".text") == 0) {
+        CodeSize = Sh->sh_size;
+        CodeAddress = Sh->sh_addr;
+        break;
+      }
+    }
 
     LogInfo("Executable segment: 0x%08X - 0x%08X", CodeAddress,
             CodeAddress + (uint32_t)CodeSize);
@@ -258,7 +273,4 @@ void DecompileElfFile(const char *File, size_t FileSize) {
   LogInfo("Entry: 0x%08X", Header->e_entry & ~1u);
 
   DecompilerShutdown();
-
-  /*Process->HeapStart = MaxAddress;
-  Process->ProgramBreak = MaxAddress;*/
 }

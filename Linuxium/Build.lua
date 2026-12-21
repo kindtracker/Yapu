@@ -9,6 +9,8 @@ local Output = "linuxium.elf"
 
 local CFiles = {
 	"Source/Main.c",
+	"Libc/stdio.c",
+	"Drivers/Uart.c",
 }
 
 local function Run(Command, ...)
